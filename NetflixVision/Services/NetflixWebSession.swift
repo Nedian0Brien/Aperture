@@ -123,6 +123,23 @@ final class NetflixWebSession: NSObject {
         return NetflixURLPolicy.isWatchPlaybackURL(currentURL)
     }
 
+    var isSignedOut: Bool {
+        guard let currentURL else { return false }
+        return NetflixURLPolicy.isSignedOutURL(currentURL)
+    }
+
+    /// The marketing root gets a native welcome surface; login and signup
+    /// pages show Netflix's real form so Password AutoFill can offer saved
+    /// netflix.com credentials.
+    var isShowingWelcome: Bool {
+        guard let currentURL else { return false }
+        return NetflixURLPolicy.isMarketingURL(currentURL)
+    }
+
+    func signIn() {
+        load(NetflixURLPolicy.loginURL)
+    }
+
     var isShowingLaunchSurface: Bool {
         hasCommittedContent == false && navigationFailure == nil
     }

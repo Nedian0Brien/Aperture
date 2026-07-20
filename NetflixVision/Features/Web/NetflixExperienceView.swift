@@ -34,21 +34,27 @@ struct NetflixExperienceView: View {
                 NetflixWebContentView(tab: .search, selectedTab: selectedTab)
             }
         }
-        .toolbarVisibility(session.isWatching ? .hidden : .automatic, for: .tabBar)
+        .toolbarVisibility(hidesChrome ? .hidden : .automatic, for: .tabBar)
         .preferredSurroundingsEffect(session.isWatching ? .dark : nil)
         .ornament(
-            visibility: session.isWatching ? .hidden : .visible,
+            visibility: .visible,
             attachmentAnchor: .scene(.topTrailing),
             contentAlignment: .bottomTrailing
         ) {
             accountMenu
+                .opacity(hidesChrome ? 0 : 1)
+                .allowsHitTesting(hidesChrome == false)
+                .animation(.easeInOut(duration: 0.25), value: hidesChrome)
         }
         .ornament(
-            visibility: showsBackButton ? .visible : .hidden,
+            visibility: .visible,
             attachmentAnchor: .scene(.topLeading),
             contentAlignment: .bottomLeading
         ) {
             backButton
+                .opacity(showsBackButton ? 1 : 0)
+                .allowsHitTesting(showsBackButton)
+                .animation(.easeInOut(duration: 0.25), value: showsBackButton)
         }
         .task {
             session.start()
@@ -84,11 +90,17 @@ struct NetflixExperienceView: View {
         }
     }
 
+    /// Tabs and the account menu belong to the signed-in browse experience;
+    /// playback and the signed-out flow both run without them.
+    private var hidesChrome: Bool {
+        session.isWatching || session.isSignedOut
+    }
+
     /// Visible whenever the web view is somewhere the tab bar cannot take
     /// the user back from: browsing detours (/account, /title/…) and watch
     /// pages, where it is the only piece of chrome left.
     private var showsBackButton: Bool {
-        guard session.hasCommittedContent else { return false }
+        guard session.hasCommittedContent, session.isSignedOut == false else { return false }
         return session.isWatching
             || (NetflixTab(matching: session.currentURL) == nil && session.canGoBack)
     }
@@ -176,9 +188,20 @@ private struct NetflixWebContentView: View {
                     ProgressView(value: session.estimatedProgress)
                         .progressViewStyle(.linear)
                         .tint(DesignTokens.accent)
+                        .animation(.linear(duration: 0.25), value: session.estimatedProgress)
+                        .padding(.horizontal, 28)
+                        .padding(.top, 6)
                     Spacer()
                 }
                 .allowsHitTesting(false)
+                .transition(.opacity.animation(.easeInOut(duration: 0.25)))
+            }
+
+            if session.isShowingWelcome, session.navigationFailure == nil {
+                NetflixWelcomeView {
+                    session.signIn()
+                }
+                .transition(.opacity)
             }
 
             if session.isShowingLaunchSurface {
@@ -208,7 +231,33 @@ private struct NetflixWebContentView: View {
         }
         .ignoresSafeArea()
         .animation(.easeInOut(duration: 0.3), value: session.isShowingLaunchSurface)
+        .animation(.easeInOut(duration: 0.3), value: session.isShowingWelcome)
         .animation(.easeInOut(duration: 0.3), value: session.navigationFailure)
+    }
+}
+
+private struct NetflixWelcomeView: View {
+    let signIn: () -> Void
+
+    var body: some View {
+        ZStack {
+            Color.black
+            VStack(spacing: 28) {
+                BrandMarkView()
+                    .accessibilityHidden(true)
+
+                Text("Sign in with your Netflix account to start watching.")
+                    .font(.title3)
+                    .foregroundStyle(.secondary)
+
+                Button("Sign In", action: signIn)
+                    .buttonStyle(.borderedProminent)
+                    .tint(DesignTokens.accent)
+                    .controlSize(.extraLarge)
+                    .keyboardShortcut(.defaultAction)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
 
@@ -294,15 +343,20 @@ private struct NetflixWebLaunchView: View {
 
     var body: some View {
         ZStack {
-            Color.black
+            RadialGradient(
+                colors: [Color(red: 0.15, green: 0.02, blue: 0.04), .black],
+                center: .center,
+                startRadius: 0,
+                endRadius: 460
+            )
             VStack(spacing: 24) {
-                BrandMarkView(compact: false)
-                    .frame(width: 102, height: 150)
+                BrandMarkView()
                     .accessibilityHidden(true)
 
                 ProgressView(value: progress)
                     .progressViewStyle(.linear)
                     .tint(DesignTokens.accent)
+                    .animation(.linear(duration: 0.25), value: progress)
                     .frame(width: 210)
                     .accessibilityLabel("Loading Netflix")
             }

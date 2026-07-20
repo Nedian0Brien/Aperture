@@ -31,9 +31,9 @@ enum NetflixDestination: String, CaseIterable, Identifiable, Sendable {
         case .television:
             "tv"
         case .movies:
-            "film.stack"
+            "film"
         case .latest:
-            "play.rectangle.on.rectangle"
+            "flame"
         case .myList:
             "checkmark.rectangle.stack"
         }

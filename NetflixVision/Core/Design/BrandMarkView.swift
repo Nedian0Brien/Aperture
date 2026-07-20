@@ -1,13 +1,13 @@
 import SwiftUI
 
 struct BrandMarkView: View {
-    var compact = false
-
     var body: some View {
-        Text(compact ? "N" : "NETFLIX")
-            .font(compact ? .largeTitle.bold() : .title.bold())
-            .tracking(compact ? -3 : -1)
+        Text("NETFLIX")
+            .font(.system(size: 40, weight: .black))
+            .fontWidth(.condensed)
+            .kerning(0.5)
             .foregroundStyle(DesignTokens.accent)
+            .fixedSize()
             .accessibilityLabel("Netflix")
     }
 }

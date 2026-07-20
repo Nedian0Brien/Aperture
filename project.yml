@@ -28,6 +28,7 @@ targets:
       path: NetflixVision/Info.plist
       properties:
         CFBundleDisplayName: Netflix
+        ITSAppUsesNonExemptEncryption: false
         CFBundleURLTypes:
           - CFBundleURLName: com.supersimpleapps.netflixvision
             CFBundleURLSchemes:

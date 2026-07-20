@@ -18,7 +18,11 @@ That boundary is deliberate. Netflix provides neither a public catalogue/playbac
 - Web-content-process recovery and last-page restoration that excludes sign-in, account, billing, payment and watch URLs
 - A registered `netflixvision://` URL scheme for deep links into home, sections, search and titles
 
-Password AutoFill is not forced or emulated. Whether a saved password appears is decided by visionOS, the selected password provider and Netflix's current form markup. The app never reads the suggested password.
+## Signing in
+
+When signed out, the app shows a native welcome surface with a single Sign In button that opens Netflix's real HTTPS login form; tabs and the account menu stay hidden until a signed-in page loads. visionOS Password AutoFill offers saved netflix.com passwords from iCloud Keychain (or a third-party credential provider) via the passwords key on the system keyboard — matching is by page domain and needs no entitlement. The shared-web-credential path (`webcredentials:` associated domains) is impossible for a third-party shell: it would require Netflix's `apple-app-site-association` file to list this app. The app never reads the suggested password, and Settings > Clear Sign-In Data removes Netflix site data only — it never touches passwords saved in Keychain.
+
+Password AutoFill is not forced or emulated. Whether a saved password appears is decided by visionOS, the selected password provider and Netflix's current form markup.
 
 ## Architecture
 
@@ -139,7 +143,11 @@ Netflix credentials go straight into Netflix's HTTPS page. The app stores no Net
 
 `Clear Sign-In Data` (in Settings) removes this app's Netflix website data and its saved restoration URL. It does not change the Netflix account or sign out other devices. The saved restoration URL never includes query strings, fragments, or sensitive account, login, payment, password and playback routes.
 
-The custom URL scheme is `netflixvision://`. It accepts only the Netflix routes defined by `NetflixURLPolicy`.
+The custom URL scheme is `netflixvision://`. It accepts only the Netflix routes defined by `NetflixURLPolicy`, which also makes the app scriptable from Shortcuts:
+
+- `netflixvision://home`, `netflixvision://tv`, `netflixvision://movies`, `netflixvision://latest`, `netflixvision://my-list`
+- `netflixvision://search` and `netflixvision://search?q=alien`
+- `netflixvision://watch/81234567` (numeric title IDs only)
 
 ## Acknowledgements and legal
 
