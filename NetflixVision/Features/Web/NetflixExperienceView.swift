@@ -4,13 +4,127 @@ struct NetflixExperienceView: View {
     @Environment(NetflixWebSession.self) private var session
     @Environment(\.openURL) private var openURL
     @Environment(\.scenePhase) private var scenePhase
-    @State private var isShowingResetConfirmation = false
+    @State private var selectedTab = NetflixTab.destination(.home)
+    @State private var isShowingSettings = false
+    @State private var isShowingSignOutConfirmation = false
+
+    var body: some View {
+        TabView(selection: $selectedTab) {
+            Tab("Search", systemImage: "magnifyingglass", value: NetflixTab.search, role: .search) {
+                NetflixWebContentView(tab: .search, selectedTab: selectedTab)
+            }
+
+            ForEach(NetflixDestination.allCases) { destination in
+                Tab(destination.title, systemImage: destination.systemImage, value: NetflixTab.destination(destination)) {
+                    NetflixWebContentView(tab: .destination(destination), selectedTab: selectedTab)
+                }
+            }
+        }
+        .toolbarVisibility(session.isWatching ? .hidden : .automatic, for: .tabBar)
+        .preferredSurroundingsEffect(session.isWatching ? .dark : nil)
+        .ornament(
+            visibility: session.isWatching ? .hidden : .visible,
+            attachmentAnchor: .scene(.topTrailing),
+            contentAlignment: .bottom
+        ) {
+            accountMenu
+        }
+        .task {
+            session.start()
+        }
+        .onOpenURL(perform: session.handleDeepLink)
+        .onChange(of: selectedTab) { _, tab in
+            navigate(to: tab)
+        }
+        .onChange(of: session.currentURL) { _, url in
+            guard let tab = NetflixTab(matching: url), tab != selectedTab else { return }
+            selectedTab = tab
+        }
+        .onChange(of: session.externalURL) { _, _ in
+            openPendingExternalURL()
+        }
+        .onChange(of: scenePhase) { _, phase in
+            guard phase == .background else { return }
+            Task {
+                await session.pauseMediaForBackground()
+            }
+        }
+        .confirmationDialog(
+            "Sign out of Netflix?",
+            isPresented: $isShowingSignOutConfirmation,
+            titleVisibility: .visible
+        ) {
+            Button("Sign Out", role: .destructive) {
+                Task { await session.signOut() }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("You'll need to sign in again the next time you watch on this Apple Vision Pro.")
+        }
+        .sheet(isPresented: $isShowingSettings) {
+            NetflixSettingsView()
+        }
+    }
+
+    private var accountMenu: some View {
+        Menu {
+            Button("Account", systemImage: "person.crop.circle") {
+                session.openAccount()
+            }
+
+            Button("Manage Profiles", systemImage: "person.2") {
+                session.manageProfiles()
+            }
+
+            Divider()
+
+            Button("Settings…", systemImage: "gearshape") {
+                isShowingSettings = true
+            }
+
+            Divider()
+
+            Button("Sign Out", systemImage: "rectangle.portrait.and.arrow.right", role: .destructive) {
+                isShowingSignOutConfirmation = true
+            }
+        } label: {
+            Image(systemName: "person.crop.circle")
+                .font(.title3)
+                .frame(width: 48, height: 48)
+        }
+        .buttonStyle(.borderless)
+        .accessibilityLabel("Account")
+        .padding(6)
+        .glassBackgroundEffect(in: .circle)
+    }
+
+    private func navigate(to tab: NetflixTab) {
+        guard NetflixTab(matching: session.currentURL) != tab else { return }
+        switch tab {
+        case .search:
+            session.openSearch()
+        case .destination(let destination):
+            session.go(to: destination)
+        }
+    }
+
+    private func openPendingExternalURL() {
+        guard let url = session.takeExternalURL() else { return }
+        openURL(url)
+    }
+}
+
+private struct NetflixWebContentView: View {
+    @Environment(NetflixWebSession.self) private var session
+
+    let tab: NetflixTab
+    let selectedTab: NetflixTab
 
     var body: some View {
         ZStack {
             Color.black
 
-            PersistentNetflixWebView(session: session)
+            PersistentNetflixWebView(session: session, isActive: tab == selectedTab)
 
             if session.isLoading, session.hasCommittedContent {
                 VStack {
@@ -47,69 +161,58 @@ struct NetflixExperienceView: View {
             }
 #endif
         }
-        .background(.black)
-        .ornament(
-            visibility: .visible,
-            attachmentAnchor: .scene(.leading),
-            contentAlignment: .trailing
-        ) {
-            NetflixNavigationRail(
-                selection: session.selectedDestination,
-                select: session.go(to:),
-                resetSession: { isShowingResetConfirmation = true }
-            )
-            .offset(x: -16)
-        }
-        .toolbar { browserToolbar }
-        .task {
-            session.start()
-        }
-        .onOpenURL(perform: session.handleDeepLink)
-        .onChange(of: session.externalURL) { _, _ in
-            openPendingExternalURL()
-        }
-        .onChange(of: scenePhase) { _, phase in
-            Task {
-                await session.scenePhaseChanged(isActive: phase == .active)
-            }
-        }
-        .confirmationDialog(
-            "Reset Netflix session?",
-            isPresented: $isShowingResetConfirmation,
-            titleVisibility: .visible
-        ) {
-            Button("Reset and Sign Out", role: .destructive) {
-                Task { await session.resetNetflixSession() }
-            }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("This removes Netflix cookies and website data stored by this app. It does not change your Netflix account or sign out other devices.")
-        }
+        .ignoresSafeArea()
     }
+}
 
-    private func openPendingExternalURL() {
-        guard let url = session.takeExternalURL() else { return }
-        openURL(url)
-    }
+private struct NetflixSettingsView: View {
+    @Environment(NetflixWebSession.self) private var session
+    @Environment(\.openURL) private var openURL
+    @Environment(\.dismiss) private var dismiss
+    @State private var isShowingClearConfirmation = false
 
-    @ToolbarContentBuilder
-    private var browserToolbar: some ToolbarContent {
-        ToolbarItemGroup(placement: .topBarLeading) {
-            Button("Back", systemImage: "chevron.backward") {
-                session.goBack()
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("Troubleshooting") {
+                    Button("Reload Page", systemImage: "arrow.clockwise") {
+                        session.reload()
+                        dismiss()
+                    }
+
+                    Button("Open Current Page in Safari", systemImage: "safari") {
+                        guard let url = session.currentURL else { return }
+                        openURL(url)
+                    }
+                    .disabled(session.currentURL == nil)
+
+                    Button("Clear Sign-In Data…", systemImage: "trash", role: .destructive) {
+                        isShowingClearConfirmation = true
+                    }
+                }
             }
-            .disabled(session.canGoBack == false)
-
-            Button("Forward", systemImage: "chevron.forward") {
-                session.goForward()
+            .navigationTitle("Settings")
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { dismiss() }
+                }
             }
-            .disabled(session.canGoForward == false)
-
-            Button("Reload", systemImage: "arrow.clockwise") {
-                session.reload()
+            .confirmationDialog(
+                "Clear sign-in data?",
+                isPresented: $isShowingClearConfirmation,
+                titleVisibility: .visible
+            ) {
+                Button("Clear and Sign Out", role: .destructive) {
+                    Task {
+                        await session.resetNetflixSession()
+                        dismiss()
+                    }
+                }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text("This signs you out and removes saved Netflix data from this app. Your Netflix account and other devices aren't affected.")
             }
         }
-
     }
 }
 
@@ -138,170 +241,6 @@ private struct SimulatorPlaybackNoticeView: View {
     }
 }
 #endif
-
-private struct NetflixNavigationRail: View {
-    @Environment(NetflixWebSession.self) private var session
-    @Environment(\.openURL) private var openURL
-    @FocusState private var isSearchFocused: Bool
-    @State private var searchQuery = ""
-    @State private var isPresentingSearch = false
-
-    let selection: NetflixDestination?
-    let select: (NetflixDestination) -> Void
-    let resetSession: () -> Void
-
-    var body: some View {
-        VStack(spacing: 8) {
-            BrandMarkView(compact: true)
-                .font(.title2.bold())
-                .frame(height: 44)
-                .accessibilityHidden(true)
-
-            Divider()
-                .overlay(.white.opacity(0.12))
-
-            Button {
-                isPresentingSearch = true
-            } label: {
-                railIcon(systemName: "magnifyingglass")
-            }
-            .buttonStyle(.plain)
-            .hoverEffect(.highlight)
-            .help("Search Netflix")
-            .accessibilityLabel("Search Netflix")
-            .popover(
-                isPresented: $isPresentingSearch,
-                attachmentAnchor: .rect(.bounds),
-                arrowEdge: .leading
-            ) {
-                searchPopover
-            }
-
-            ForEach(NetflixDestination.allCases) { destination in
-                Button {
-                    select(destination)
-                } label: {
-                    railIcon(
-                        systemName: destination.systemImage,
-                        isSelected: selection == destination
-                    )
-                }
-                .buttonStyle(.plain)
-                .hoverEffect(.highlight)
-                .help(destination.title)
-                .accessibilityLabel(destination.title)
-                .accessibilityAddTraits(selection == destination ? .isSelected : [])
-            }
-
-            Spacer(minLength: 0)
-
-            accountMenu
-        }
-        .padding(10)
-        .frame(width: 68, height: 500)
-        .background(.black.opacity(0.74), in: RoundedRectangle(cornerRadius: 28, style: .continuous))
-        .glassBackgroundEffect(in: RoundedRectangle(cornerRadius: 28, style: .continuous))
-    }
-
-    private func railIcon(systemName: String, isSelected: Bool = false) -> some View {
-        Image(systemName: systemName)
-            .font(.system(size: 19, weight: .semibold))
-            .frame(width: 46, height: 46)
-            .foregroundStyle(isSelected ? .white : .primary)
-            .background {
-                if isSelected {
-                    RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        .fill(DesignTokens.accent)
-                }
-            }
-            .contentShape(.rect)
-    }
-
-    private var searchPopover: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Text("Search Netflix")
-                .font(.headline)
-
-            HStack(spacing: 10) {
-                Image(systemName: "magnifyingglass")
-                    .foregroundStyle(.secondary)
-
-                TextField("Titles, people, genres", text: $searchQuery)
-                    .textFieldStyle(.plain)
-                    .focused($isSearchFocused)
-                    .onSubmit {
-                        submitSearch()
-                    }
-
-                if searchQuery.isEmpty == false {
-                    Button("Clear", systemImage: "xmark.circle.fill") {
-                        searchQuery = ""
-                    }
-                    .labelStyle(.iconOnly)
-                    .buttonStyle(.plain)
-                }
-            }
-            .padding(.horizontal, 14)
-            .frame(height: 52)
-            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-
-            Button("Search", systemImage: "magnifyingglass", action: submitSearch)
-                .buttonStyle(.borderedProminent)
-                .tint(DesignTokens.accent)
-                .disabled(trimmedSearchQuery.isEmpty)
-        }
-        .padding(20)
-        .frame(width: 390)
-        .onAppear {
-            isSearchFocused = true
-        }
-    }
-
-    private var accountMenu: some View {
-        Menu {
-            Button("Account", systemImage: "person.crop.circle") {
-                session.openAccount()
-            }
-
-            Button("Manage Profiles", systemImage: "person.2") {
-                session.manageProfiles()
-            }
-
-            Divider()
-
-            Button("Open Current Page in Safari", systemImage: "safari") {
-                guard let url = session.currentURL else { return }
-                openURL(url)
-            }
-            .disabled(session.currentURL == nil)
-
-            Button("Sign Out on This Headset", systemImage: "rectangle.portrait.and.arrow.right") {
-                Task { await session.signOutOnThisHeadset() }
-            }
-
-            Divider()
-
-            Button("Reset Netflix Session…", systemImage: "arrow.counterclockwise", role: .destructive) {
-                resetSession()
-            }
-        } label: {
-            railIcon(systemName: "person.crop.circle")
-        }
-        .buttonStyle(.plain)
-        .help("Netflix account and session")
-        .accessibilityLabel("Netflix account and session")
-    }
-
-    private var trimmedSearchQuery: String {
-        searchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
-    }
-
-    private func submitSearch() {
-        guard trimmedSearchQuery.isEmpty == false else { return }
-        session.search(for: trimmedSearchQuery)
-        isPresentingSearch = false
-    }
-}
 
 private struct NetflixWebLaunchView: View {
     let progress: Double

@@ -54,3 +54,6 @@ secrets.json
 secrets.*.json
 service-account*.json
 .netrc
+
+# Claude Code session cache
+.claude/

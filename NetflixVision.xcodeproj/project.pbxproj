@@ -16,6 +16,7 @@
 		5AA92C9BCD3D573166BA1657 /* RootView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2E8279D81B1B7DE17763D6A9 /* RootView.swift */; };
 		796F50AC90364721A67243A2 /* NetflixExperienceView.swift in Sources */ = {isa = PBXBuildFile; fileRef = EAB45D73507825C1F7E0F03F /* NetflixExperienceView.swift */; };
 		AA623D7E28FC11D68F3B47DA /* NetflixWebSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1BE94F234DB348E79772F78 /* NetflixWebSession.swift */; };
+		ABE73994FACF75197293DC59 /* NetflixTab.swift in Sources */ = {isa = PBXBuildFile; fileRef = 83D02BCD7F8AABCE079272FC /* NetflixTab.swift */; };
 		C4A72AC8E522659F8728EBF1 /* NetflixURLPolicyTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = CD0080DA7FBFE6E031DB42D1 /* NetflixURLPolicyTests.swift */; };
 		D12ECBC4624F9AB0B9A34990 /* NetflixVisionApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 80091A0148982BE922300355 /* NetflixVisionApp.swift */; };
 /* End PBXBuildFile section */
@@ -39,6 +40,7 @@
 		6134F54AB21077D1B67F2D96 /* NetflixDestination.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NetflixDestination.swift; sourceTree = "<group>"; };
 		785EEB8BABC86312830CBCEC /* NetflixVisionTests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = NetflixVisionTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		80091A0148982BE922300355 /* NetflixVisionApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NetflixVisionApp.swift; sourceTree = "<group>"; };
+		83D02BCD7F8AABCE079272FC /* NetflixTab.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NetflixTab.swift; sourceTree = "<group>"; };
 		A1BE94F234DB348E79772F78 /* NetflixWebSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NetflixWebSession.swift; sourceTree = "<group>"; };
 		C42192DB99A757F8B89D76F9 /* BrandMarkView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrandMarkView.swift; sourceTree = "<group>"; };
 		CD0080DA7FBFE6E031DB42D1 /* NetflixURLPolicyTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NetflixURLPolicyTests.swift; sourceTree = "<group>"; };
@@ -117,6 +119,7 @@
 			isa = PBXGroup;
 			children = (
 				6134F54AB21077D1B67F2D96 /* NetflixDestination.swift */,
+				83D02BCD7F8AABCE079272FC /* NetflixTab.swift */,
 			);
 			path = Models;
 			sourceTree = "<group>";
@@ -286,6 +289,7 @@
 				2DC80A6D6E0B8FA19D1C12A3 /* DesignTokens.swift in Sources */,
 				0BFF83407A9B2133095302FC /* NetflixDestination.swift in Sources */,
 				796F50AC90364721A67243A2 /* NetflixExperienceView.swift in Sources */,
+				ABE73994FACF75197293DC59 /* NetflixTab.swift in Sources */,
 				29F66062314711DEB47AFC36 /* NetflixURLPolicy.swift in Sources */,
 				D12ECBC4624F9AB0B9A34990 /* NetflixVisionApp.swift in Sources */,
 				AA623D7E28FC11D68F3B47DA /* NetflixWebSession.swift in Sources */,

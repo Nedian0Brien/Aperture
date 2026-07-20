@@ -9,7 +9,7 @@ struct NetflixVisionApp: App {
             RootView()
                 .environment(netflixSession)
         }
-        .defaultSize(width: 1420, height: 900)
+        .defaultSize(width: 1440, height: 810)
         .windowResizability(.contentMinSize)
         .defaultLaunchBehavior(.presented)
     }
