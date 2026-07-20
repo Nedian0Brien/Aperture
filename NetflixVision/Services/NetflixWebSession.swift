@@ -1,4 +1,3 @@
-import AVFAudio
 import Foundation
 import Observation
 import WebKit
@@ -22,6 +21,8 @@ final class NetflixWebSession: NSObject {
     @ObservationIgnored private var webViewStorage: WKWebView?
     @ObservationIgnored private var webViewObservations: [NSKeyValueObservation] = []
     private var pendingURL: URL?
+    @ObservationIgnored private var didAddTreatmentScript = false
+    private(set) var isPageTreatmentsEnabled = true
     private var didRequestStart = false
     private var didStart = false
     private var consecutiveProcessTerminations = 0
@@ -44,7 +45,8 @@ final class NetflixWebSession: NSObject {
 
         super.init()
 
-        configureAudioSession()
+        defaults.register(defaults: [NetflixPageTreatments.defaultsKey: true])
+        isPageTreatmentsEnabled = defaults.bool(forKey: NetflixPageTreatments.defaultsKey)
     }
 
     /// Creates the single long-lived web view at SwiftUI's UIKit creation
@@ -60,10 +62,24 @@ final class NetflixWebSession: NSObject {
         configuration.defaultWebpagePreferences.allowsContentJavaScript = true
         configuration.defaultWebpagePreferences.preferredContentMode = .desktop
         configuration.allowsInlineMediaPlayback = true
+        // Netflix autoplays billboard trailers, hover previews, and the
+        // post-play next episode without a fresh user gesture — exactly like
+        // its native players. The platform default (.all) blocks every one
+        // of those, leaving dead stills and a click-to-continue binge flow.
+        configuration.mediaTypesRequiringUserActionForPlayback = []
         configuration.allowsAirPlayForMediaPlayback = true
         configuration.allowsPictureInPictureMediaPlayback = true
         configuration.preferences.isElementFullscreenEnabled = true
+        // visionOS 26 gaze scrolling. Safari and native ScrollViews get it
+        // automatically; web views must opt in (WebKit default is off).
+        // No-op unless the user enables Look to Scroll in system Settings.
+        configuration.preferences.isLookToScrollEnabled = true
         configuration.limitsNavigationsToAppBoundDomains = false
+
+        if isPageTreatmentsEnabled {
+            configuration.userContentController.addUserScript(NetflixPageTreatments.userScript)
+            didAddTreatmentScript = true
+        }
 
         let webView = WKWebView(frame: .zero, configuration: configuration)
 
@@ -78,6 +94,15 @@ final class NetflixWebSession: NSObject {
         // touch immediately instead of routing it through that recognizer.
         webView.scrollView.delaysContentTouches = false
         webView.allowsBackForwardNavigationGestures = false
+        // Catalog tiles are anchors; a held pinch would pop Safari's
+        // link-preview platter with a URL — the loudest browser tell left.
+        webView.allowsLinkPreview = false
+        // Horizontal rows are page-internal overflow divs, so only the
+        // vertical document axis can gaze-scroll.
+        webView.scrollView.lookToScrollAxes = .vertical
+        webView.scrollView.showsVerticalScrollIndicator = false
+        webView.scrollView.showsHorizontalScrollIndicator = false
+        webView.scrollView.contentInsetAdjustmentBehavior = .never
 
 #if DEBUG
         webView.isInspectable = true
@@ -85,8 +110,31 @@ final class NetflixWebSession: NSObject {
 
         webViewStorage = webView
         observeWebViewState(of: webView)
+        // Begin the first load now rather than after SwiftUI's first frame
+        // reaches .task — a restored session paints visibly sooner.
+        didRequestStart = true
         startIfReady()
         return webView
+    }
+
+    func setPageTreatmentsEnabled(_ enabled: Bool) {
+        guard enabled != isPageTreatmentsEnabled else { return }
+        isPageTreatmentsEnabled = enabled
+        defaults.set(enabled, forKey: NetflixPageTreatments.defaultsKey)
+        guard let webView = webViewStorage else { return }
+
+        if enabled {
+            if didAddTreatmentScript == false {
+                webView.configuration.userContentController.addUserScript(NetflixPageTreatments.userScript)
+                didAddTreatmentScript = true
+            }
+            webView.evaluateJavaScript(NetflixPageTreatments.source, in: nil, in: .defaultClient, completionHandler: nil)
+        } else {
+            // Safe while the treatment script is the only one registered.
+            webView.configuration.userContentController.removeAllUserScripts()
+            didAddTreatmentScript = false
+            webView.evaluateJavaScript(NetflixPageTreatments.disableSource, in: nil, in: .defaultClient, completionHandler: nil)
+        }
     }
 
     /// Netflix is a single-page app: most route changes never touch
@@ -161,11 +209,33 @@ final class NetflixWebSession: NSObject {
     }
 
     func go(to destination: NetflixDestination) {
-        load(destination.url)
+        navigate(to: destination.url)
     }
 
     func openSearch() {
-        load(NetflixURLPolicy.searchLandingURL)
+        navigate(to: NetflixURLPolicy.searchLandingURL)
+    }
+
+    /// Tab taps reuse session history when the target page is already in
+    /// it: WebKit's page cache restores DOM and scroll position instantly,
+    /// like a native tab switch. Any miss degrades to a fresh load.
+    private func navigate(to url: URL) {
+        guard let webView = webViewStorage,
+              navigationFailure == nil,
+              defaults.bool(forKey: "netflix.disableInstantTabSwitch") == false,
+              let targetTab = NetflixTab(matching: url) else {
+            load(url)
+            return
+        }
+
+        let list = webView.backForwardList
+        let candidates = Array(list.backList.reversed()) + list.forwardList
+        guard let item = candidates.first(where: { NetflixTab(matching: $0.url) == targetTab }),
+              webView.go(to: item) != nil else {
+            load(url)
+            return
+        }
+        didStart = true
     }
 
     func openAccount() {
@@ -329,13 +399,6 @@ final class NetflixWebSession: NSObject {
         defaults.set(value, forKey: DefaultsKey.lastURL)
     }
 
-    private func configureAudioSession() {
-        do {
-            try AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
-        } catch {
-            // WebKit still owns playback. Audio-session setup is a nonfatal enhancement.
-        }
-    }
 }
 
 extension NetflixWebSession: WKNavigationDelegate {
