@@ -40,6 +40,46 @@ struct NetflixURLPolicyTests {
         #expect(NetflixURLPolicy.restorationURL(from: URL(string: "https://www.netflix.com/login")!) == nil)
         #expect(NetflixURLPolicy.restorationURL(from: URL(string: "https://www.netflix.com/account")!) == nil)
         #expect(NetflixURLPolicy.restorationURL(from: URL(string: "https://www.netflix.com/watch/81234567")!) == nil)
+        #expect(NetflixURLPolicy.restorationURL(from: URL(string: "https://www.netflix.com/gb/login")!) == nil)
+        #expect(NetflixURLPolicy.restorationURL(from: URL(string: "https://www.netflix.com/it-en/signup")!) == nil)
+        #expect(NetflixURLPolicy.restorationURL(from: URL(string: "https://www.netflix.com/gb/")!) == nil)
+    }
+
+    @Test(arguments: [
+        "https://www.netflix.com/",
+        "https://www.netflix.com/gb/",
+        "https://www.netflix.com/it-en",
+        "https://www.netflix.com/login",
+        "https://www.netflix.com/gb/login",
+        "https://www.netflix.com/gb/LoginHelp",
+        "https://www.netflix.com/it-en/signup",
+        "https://www.netflix.com/signup/planform"
+    ])
+    func identifiesSignedOutSurfaces(_ urlString: String) throws {
+        let url = try #require(URL(string: urlString))
+        #expect(NetflixURLPolicy.isSignedOutURL(url))
+    }
+
+    @Test(arguments: [
+        "https://www.netflix.com/browse",
+        "https://www.netflix.com/search?q=alien",
+        "https://www.netflix.com/latest",
+        "https://www.netflix.com/title/81234567",
+        "https://www.netflix.com/watch/81234567",
+        "https://www.netflix.com/browse/my-list",
+        "https://example.com/gb/login"
+    ])
+    func doesNotMistakeSignedInSurfacesForSignedOut(_ urlString: String) throws {
+        let url = try #require(URL(string: urlString))
+        #expect(NetflixURLPolicy.isSignedOutURL(url) == false)
+    }
+
+    @Test
+    func distinguishesMarketingFromAuthenticationSurfaces() {
+        #expect(NetflixURLPolicy.isMarketingURL(URL(string: "https://www.netflix.com/gb/")!))
+        #expect(NetflixURLPolicy.isMarketingURL(URL(string: "https://www.netflix.com/gb/login")!) == false)
+        #expect(NetflixURLPolicy.isAuthenticationURL(URL(string: "https://www.netflix.com/gb/login")!))
+        #expect(NetflixURLPolicy.isAuthenticationURL(URL(string: "https://www.netflix.com/gb/")!) == false)
     }
 
     @Test
@@ -62,5 +102,13 @@ struct NetflixURLPolicyTests {
                 == "/watch/81234567"
         )
         #expect(NetflixURLPolicy.netflixURL(from: URL(string: "netflixvision://watch/not-a-title")!) == nil)
+        #expect(
+            NetflixURLPolicy.netflixURL(from: URL(string: "netflixvision://search")!)
+                == NetflixURLPolicy.searchLandingURL
+        )
+        #expect(
+            NetflixURLPolicy.netflixURL(from: URL(string: "netflixvision://search?q=alien")!)?.query()
+                == "q=alien"
+        )
     }
 }
