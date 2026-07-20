@@ -1,0 +1,378 @@
+import AVFAudio
+import Foundation
+import Observation
+import WebKit
+
+@MainActor
+@Observable
+final class NetflixWebSession: NSObject {
+    struct NavigationFailure: Equatable, Sendable {
+        let title: String
+        let message: String
+        let canRetry: Bool
+    }
+
+    private enum DefaultsKey {
+        static let lastURL = "netflix.lastSafeURL"
+    }
+
+    private let defaults: UserDefaults
+    @ObservationIgnored private var webViewStorage: WKWebView?
+    private var didRequestStart = false
+    private var didStart = false
+    private var consecutiveProcessTerminations = 0
+
+    private(set) var hasCommittedContent = false
+    private(set) var navigationFailure: NavigationFailure?
+    private(set) var isResettingSession = false
+    private(set) var isLoading = false
+    private(set) var estimatedProgress = 0.0
+    private(set) var currentURL: URL?
+    private(set) var canGoBack = false
+    private(set) var canGoForward = false
+    private(set) var externalURL: URL?
+#if targetEnvironment(simulator)
+    private(set) var isShowingSimulatorPlaybackNotice = false
+#endif
+
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+
+        super.init()
+
+        configureAudioSession()
+    }
+
+    /// Creates the single long-lived web view at SwiftUI's UIKit creation
+    /// boundary. Keeping construction here avoids creating UIKit gesture
+    /// recognizers during the app value's own initialization.
+    func obtainWebViewForRepresentable() -> WKWebView {
+        if let webViewStorage {
+            return webViewStorage
+        }
+
+        let configuration = WKWebViewConfiguration()
+        configuration.websiteDataStore = .default()
+        configuration.defaultWebpagePreferences.allowsContentJavaScript = true
+        configuration.defaultWebpagePreferences.preferredContentMode = .desktop
+        configuration.allowsInlineMediaPlayback = true
+        configuration.allowsAirPlayForMediaPlayback = true
+        configuration.allowsPictureInPictureMediaPlayback = true
+        configuration.preferences.isElementFullscreenEnabled = true
+        configuration.limitsNavigationsToAppBoundDomains = false
+
+        let webView = WKWebView(frame: .zero, configuration: configuration)
+
+        webView.navigationDelegate = self
+        webView.uiDelegate = self
+        webView.isOpaque = false
+        webView.backgroundColor = .black
+        webView.underPageBackgroundColor = .black
+        webView.scrollView.backgroundColor = .black
+        // visionOS 26's delayed-touch recognizer can abort in UIKit before a
+        // webpage receives an ordinary click. Let WebKit content receive the
+        // touch immediately instead of routing it through that recognizer.
+        webView.scrollView.delaysContentTouches = false
+        webView.allowsBackForwardNavigationGestures = false
+
+#if DEBUG
+        webView.isInspectable = true
+#endif
+
+        webViewStorage = webView
+        startIfReady()
+        return webView
+    }
+
+    var selectedDestination: NetflixDestination? {
+        NetflixDestination.allCases.first(where: { $0.matches(currentURL) })
+    }
+
+    var isShowingLaunchSurface: Bool {
+        hasCommittedContent == false && navigationFailure == nil
+    }
+
+    func start() {
+        didRequestStart = true
+        startIfReady()
+    }
+
+    private func startIfReady() {
+        guard didRequestStart, didStart == false, webViewStorage != nil else { return }
+        didStart = true
+
+        let restoredURL = defaults.string(forKey: DefaultsKey.lastURL)
+            .flatMap(URL.init(string:))
+            .flatMap(NetflixURLPolicy.restorationURL)
+        load(restoredURL ?? NetflixURLPolicy.homeURL)
+    }
+
+    func go(to destination: NetflixDestination) {
+        load(destination.url)
+    }
+
+    func search(for query: String) {
+        guard let url = NetflixURLPolicy.searchURL(for: query) else { return }
+        load(url)
+    }
+
+    func openAccount() {
+        load(NetflixURLPolicy.accountURL)
+    }
+
+    func manageProfiles() {
+        load(NetflixURLPolicy.manageProfilesURL)
+    }
+
+    func signOutOnThisHeadset() async {
+        if let webViewStorage {
+            await webViewStorage.pauseAllMediaPlayback()
+        }
+        defaults.removeObject(forKey: DefaultsKey.lastURL)
+        load(NetflixURLPolicy.signOutURL)
+    }
+
+    func resetNetflixSession() async {
+        guard isResettingSession == false else { return }
+        isResettingSession = true
+        defer { isResettingSession = false }
+
+        if let webViewStorage {
+            await webViewStorage.pauseAllMediaPlayback()
+            await webViewStorage.closeAllMediaPresentations()
+        }
+
+        let dataStore = WKWebsiteDataStore.default()
+        let dataTypes = WKWebsiteDataStore.allWebsiteDataTypes()
+        let records = await dataStore.dataRecords(ofTypes: dataTypes)
+        let netflixRecords = records.filter { record in
+            let name = record.displayName.lowercased()
+            return name.contains("netflix") || name.contains("nflx")
+        }
+        await dataStore.removeData(ofTypes: dataTypes, for: netflixRecords)
+
+        defaults.removeObject(forKey: DefaultsKey.lastURL)
+        hasCommittedContent = false
+        navigationFailure = nil
+        load(NetflixURLPolicy.homeURL)
+    }
+
+    func goBack() {
+        guard let webView = webViewStorage, webView.canGoBack else { return }
+        webView.goBack()
+        updateBrowserState()
+    }
+
+    func goForward() {
+        guard let webView = webViewStorage, webView.canGoForward else { return }
+        webView.goForward()
+        updateBrowserState()
+    }
+
+    func reload() {
+        guard let webView = webViewStorage else { return }
+        navigationFailure = nil
+        if webView.url == nil {
+            load(NetflixURLPolicy.homeURL)
+        } else {
+            webView.reload()
+        }
+    }
+
+    func handleDeepLink(_ url: URL) {
+        guard let netflixURL = NetflixURLPolicy.netflixURL(from: url) else { return }
+        load(netflixURL)
+    }
+
+    func scenePhaseChanged(isActive: Bool) async {
+        guard isActive == false, let webViewStorage else { return }
+        await webViewStorage.pauseAllMediaPlayback()
+    }
+
+    func takeExternalURL() -> URL? {
+        defer { externalURL = nil }
+        return externalURL
+    }
+
+#if targetEnvironment(simulator)
+    func dismissSimulatorPlaybackNotice() {
+        isShowingSimulatorPlaybackNotice = false
+    }
+#endif
+
+    private func load(_ url: URL) {
+        guard let webView = webViewStorage else { return }
+#if targetEnvironment(simulator)
+        isShowingSimulatorPlaybackNotice = false
+#endif
+        navigationFailure = nil
+        let request = URLRequest(
+            url: url,
+            cachePolicy: .useProtocolCachePolicy,
+            timeoutInterval: 60
+        )
+        webView.load(request)
+    }
+
+    private func navigationStarted() {
+        isLoading = true
+        estimatedProgress = max(estimatedProgress, 0.08)
+        navigationFailure = nil
+        updateBrowserState()
+    }
+
+    private func navigationCommitted() {
+        hasCommittedContent = true
+        estimatedProgress = max(estimatedProgress, 0.55)
+        updateBrowserState()
+    }
+
+    private func navigationFinished() {
+        hasCommittedContent = true
+        isLoading = false
+        estimatedProgress = 1
+        navigationFailure = nil
+        consecutiveProcessTerminations = 0
+        updateBrowserState()
+        persistCurrentURLIfSafe()
+    }
+
+    private func navigationFailed(_ error: Error) {
+        let nsError = error as NSError
+        if nsError.domain == NSURLErrorDomain, nsError.code == NSURLErrorCancelled {
+            return
+        }
+
+        isLoading = false
+        updateBrowserState()
+        navigationFailure = NavigationFailure(
+            title: String(localized: "Netflix couldn’t load"),
+            message: error.localizedDescription,
+            canRetry: true
+        )
+    }
+
+    private func updateBrowserState() {
+        guard let webView = webViewStorage else { return }
+        currentURL = webView.url
+        canGoBack = webView.canGoBack
+        canGoForward = webView.canGoForward
+    }
+
+    private func persistCurrentURLIfSafe() {
+        guard let url = NetflixURLPolicy.restorationURL(from: currentURL) else { return }
+        defaults.set(url.absoluteString, forKey: DefaultsKey.lastURL)
+    }
+
+    private func configureAudioSession() {
+        do {
+            try AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
+        } catch {
+            // WebKit still owns playback. Audio-session setup is a nonfatal enhancement.
+        }
+    }
+}
+
+extension NetflixWebSession: WKNavigationDelegate {
+    func webView(
+        _ webView: WKWebView,
+        decidePolicyFor navigationAction: WKNavigationAction,
+        decisionHandler: @escaping @MainActor @Sendable (WKNavigationActionPolicy) -> Void
+    ) {
+        guard let url = navigationAction.request.url else {
+            decisionHandler(.cancel)
+            return
+        }
+
+        if navigationAction.targetFrame?.isMainFrame == false {
+            decisionHandler(url.scheme?.lowercased() == "https" ? .allow : .cancel)
+            return
+        }
+
+#if targetEnvironment(simulator)
+        if NetflixURLPolicy.isWatchPlaybackURL(url) {
+            isShowingSimulatorPlaybackNotice = true
+            decisionHandler(.cancel)
+            return
+        }
+#endif
+
+        if NetflixURLPolicy.allowsInApp(url), navigationAction.shouldPerformDownload == false {
+            if navigationAction.targetFrame == nil {
+                webView.load(navigationAction.request)
+                decisionHandler(.cancel)
+            } else {
+                decisionHandler(.allow)
+            }
+            return
+        }
+
+        if ["http", "https"].contains(url.scheme?.lowercased() ?? "") {
+            externalURL = url
+        }
+        decisionHandler(.cancel)
+    }
+
+    func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation?) {
+        navigationStarted()
+    }
+
+    func webView(_ webView: WKWebView, didCommit navigation: WKNavigation?) {
+        navigationCommitted()
+    }
+
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation?) {
+        navigationFinished()
+    }
+
+    func webView(
+        _ webView: WKWebView,
+        didFailProvisionalNavigation navigation: WKNavigation?,
+        withError error: Error
+    ) {
+        navigationFailed(error)
+    }
+
+    func webView(_ webView: WKWebView, didFail navigation: WKNavigation?, withError error: Error) {
+        navigationFailed(error)
+    }
+
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        isLoading = false
+        consecutiveProcessTerminations += 1
+
+        if consecutiveProcessTerminations <= 2 {
+            webView.reload()
+        } else {
+            navigationFailure = NavigationFailure(
+                title: String(localized: "Netflix needs to reload"),
+                message: String(localized: "The web content process stopped repeatedly. Reloading should restore your Netflix session."),
+                canRetry: true
+            )
+        }
+    }
+}
+
+extension NetflixWebSession: WKUIDelegate {
+    func webView(
+        _ webView: WKWebView,
+        createWebViewWith configuration: WKWebViewConfiguration,
+        for navigationAction: WKNavigationAction,
+        windowFeatures: WKWindowFeatures
+    ) -> WKWebView? {
+        guard navigationAction.targetFrame == nil, let url = navigationAction.request.url else {
+            return nil
+        }
+
+        if NetflixURLPolicy.allowsInApp(url) {
+            webView.load(navigationAction.request)
+        } else if ["http", "https"].contains(url.scheme?.lowercased() ?? "") {
+            externalURL = url
+        }
+        return nil
+    }
+
+    func webViewDidClose(_ webView: WKWebView) {
+        Task { await webView.pauseAllMediaPlayback() }
+    }
+}

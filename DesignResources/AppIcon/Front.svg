@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="ribbon" x1="0" y1="0" x2="0.92" y2="1">
+      <stop offset="0%" stop-color="#ff1538"/>
+      <stop offset="46%" stop-color="#e5092f"/>
+      <stop offset="100%" stop-color="#b2071d"/>
+    </linearGradient>
+    <linearGradient id="edgeLight" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#ff5a70" stop-opacity="0.54"/>
+      <stop offset="55%" stop-color="#ff2443" stop-opacity="0.18"/>
+      <stop offset="100%" stop-color="#8f0417" stop-opacity="0"/>
+    </linearGradient>
+  </defs>
+  <path d="M274 170 H430 L750 854 H594 Z" fill="url(#ribbon)"/>
+  <path d="M274 170 H303 L623 854 H594 Z" fill="url(#edgeLight)"/>
+</svg>

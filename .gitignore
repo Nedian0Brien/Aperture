@@ -1,0 +1,56 @@
+# macOS and editor files
+.DS_Store
+.AppleDouble
+.LSOverride
+*~
+*.swp
+*.swo
+*.tmp
+*.log
+
+# Xcode user state
+xcuserdata/
+*.xcuserstate
+*.xccheckout
+*.xcscmblueprint
+*.moved-aside
+
+# Build, test and archive output
+.build/
+build/
+DerivedData/
+*.xcarchive
+*.ipa
+*.dSYM
+*.dSYM.zip
+*.bcsymbolmap
+*.xcresult
+*.xcactivitylog
+
+# Swift Package Manager local state
+.swiftpm/
+
+# Local code-signing material
+*.mobileprovision
+*.provisionprofile
+*.p12
+*.pfx
+*.cer
+*.crt
+*.der
+*.csr
+*.key
+*.pem
+
+# Environment files and local credentials
+.env
+.env.*
+!.env.example
+**/Secrets.xcconfig
+**/*.private.xcconfig
+credentials.json
+credentials.*.json
+secrets.json
+secrets.*.json
+service-account*.json
+.netrc

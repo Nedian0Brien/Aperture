@@ -1,0 +1,61 @@
+name: NetflixVision
+options:
+  bundleIdPrefix: com.supersimpleapps
+  deploymentTarget:
+    visionOS: "26.0"
+  createIntermediateGroups: true
+  generateEmptyDirectories: true
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    SWIFT_STRICT_CONCURRENCY: complete
+    SWIFT_DEFAULT_ACTOR_ISOLATION: MainActor
+    DEVELOPMENT_TEAM: S25N6MXJCF
+    CODE_SIGN_STYLE: Automatic
+    ENABLE_USER_SCRIPT_SANDBOXING: YES
+    SUPPORTED_PLATFORMS: "xros xrsimulator"
+targets:
+  NetflixVision:
+    type: application
+    platform: visionOS
+    sources:
+      - path: NetflixVision
+        excludes:
+          - Resources
+      - path: NetflixVision/Resources
+        buildPhase: resources
+    info:
+      path: NetflixVision/Info.plist
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.supersimpleapps.netflixvision
+        PRODUCT_NAME: NetflixVision
+        INFOPLIST_FILE: NetflixVision/Info.plist
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+        ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS: YES
+        MARKETING_VERSION: "1.0"
+        CURRENT_PROJECT_VERSION: "1"
+        SUPPORTS_MACCATALYST: NO
+        GENERATE_INFOPLIST_FILE: NO
+    scheme:
+      testTargets:
+        - name: NetflixVisionTests
+          parallelizable: true
+          randomExecutionOrder: true
+      gatherCoverageData: true
+      coverageTargets:
+        - NetflixVision
+  NetflixVisionTests:
+    type: bundle.unit-test
+    platform: visionOS
+    sources:
+      - path: NetflixVisionTests
+    dependencies:
+      - target: NetflixVision
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.supersimpleapps.netflixvision.tests
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_HOST: "$(BUILT_PRODUCTS_DIR)/NetflixVision.app/NetflixVision"
+        BUNDLE_LOADER: "$(TEST_HOST)"
