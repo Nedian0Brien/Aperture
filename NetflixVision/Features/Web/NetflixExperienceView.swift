@@ -46,16 +46,6 @@ struct NetflixExperienceView: View {
                 .allowsHitTesting(hidesChrome == false)
                 .animation(.easeInOut(duration: 0.25), value: hidesChrome)
         }
-        .ornament(
-            visibility: .visible,
-            attachmentAnchor: .scene(.topLeading),
-            contentAlignment: .bottomLeading
-        ) {
-            backButton
-                .opacity(showsBackButton ? 1 : 0)
-                .allowsHitTesting(showsBackButton)
-                .animation(.easeInOut(duration: 0.25), value: showsBackButton)
-        }
         .task {
             session.start()
         }
@@ -94,33 +84,6 @@ struct NetflixExperienceView: View {
     /// playback and the signed-out flow both run without them.
     private var hidesChrome: Bool {
         session.isWatching || session.isSignedOut
-    }
-
-    /// Visible whenever the web view is somewhere the tab bar cannot take
-    /// the user back from: browsing detours (/account, /title/…) and watch
-    /// pages, where it is the only piece of chrome left.
-    private var showsBackButton: Bool {
-        guard session.hasCommittedContent, session.isSignedOut == false else { return false }
-        return session.isWatching
-            || (NetflixTab(matching: session.currentURL) == nil && session.canGoBack)
-    }
-
-    private var backButton: some View {
-        Button {
-            if session.canGoBack {
-                session.goBack()
-            } else {
-                session.go(to: .home)
-            }
-        } label: {
-            Image(systemName: "chevron.backward")
-                .font(.title3)
-                .frame(width: 60, height: 60)
-        }
-        .buttonStyle(.borderless)
-        .contentShape(.hoverEffect, .circle)
-        .accessibilityLabel("Back")
-        .glassBackgroundEffect(in: .circle)
     }
 
     private var accountMenu: some View {
