@@ -7,7 +7,9 @@ import WebKit
 ///   `.defaultClient` content world) injects a single `<style>` element and
 ///   keeps a `data-nv-route` attribute on `<html>` in sync with Netflix's
 ///   SPA route. All hiding is pure CSS (`display: none`); no Netflix DOM is
-///   removed or rewritten, and no Netflix JS is called or patched.
+///   removed or rewritten, and no Netflix JS is patched — the only Netflix
+///   code ever invoked is `.click()` on a row's own visible paging arrow
+///   (see the row-gesture bullet below).
 /// * Fail open: if Netflix renames a class, the selector stops matching and
 ///   the page renders exactly as it does today. Every JS block is wrapped in
 ///   try/catch; a thrown error degrades to current behavior.
@@ -15,9 +17,25 @@ import WebKit
 ///   /latest) and `search` (/search). Login, signup, account, billing,
 ///   title and watch pages never gain the attribute, so route-scoped rules
 ///   can never touch them.
+/// * Row gestures: Netflix desktop rows do not scroll — `.slider` uses
+///   `overflow: hidden` and pages via `translateX` driven by its
+///   `.handlePrev`/`.handleNext` arrows, so a horizontal pinch-drag has no
+///   scrollable target and falls through as synthesized mouse events: edge
+///   drags land on the large arrow hitboxes (full-page jumps) and the
+///   release can deliver a click to whatever tile sits under the end
+///   position (wrong title opens). Capture-phase pointer listeners (touch
+///   fallback when pointer events are absent) translate a horizontal swipe
+///   that *started inside a row* into a `.click()` on that row's own
+///   visible arrow, and a capture-phase click listener swallows the single
+///   stray click that trails a real drag (movement > 12 px). Both act only
+///   while `data-nv-route` is present — login, watch and account pages
+///   never carry it, so their gestures are untouched. Rows virtualize, so
+///   the row container is resolved at gesture time via `closest()`; no
+///   MutationObserver anywhere.
 /// * Kill switch: `web.pageTreatments` (registered `true`), surfaced in
 ///   Settings as "Streamlined Web View". Turning it off removes the user
-///   script for future loads and disables the live page instantly.
+///   script for future loads and disables the live page instantly —
+///   including removal of every gesture listener.
 ///
 /// Selector provenance: cookieless fetches of netflix.com only return the
 /// marketing/login DOM, so signed-in selectors come from Netflix's
@@ -122,6 +140,186 @@ enum NetflixPageTreatments {
                 } catch (e) { /* fail open */ }
             }
 
+            /* ---- Row swipe-to-page + drag-click suppression ---------- */
+            /* Rows page via .handlePrev/.handleNext, they never scroll.  */
+            /* A horizontal pinch-drag therefore falls through as         */
+            /* synthesized mouse events: edge drags hit the big arrow     */
+            /* hitboxes and the release can click the tile under the end  */
+            /* position. Translate a swipe that STARTED inside a row into */
+            /* a click on that row's own arrow, and swallow the one stray */
+            /* click that trails any real drag. Everything below is inert */
+            /* unless data-nv-route is present.                           */
+
+            var HAS_POINTER = ('PointerEvent' in window);
+            var EV_DOWN   = HAS_POINTER ? 'pointerdown'   : 'touchstart';
+            var EV_MOVE   = HAS_POINTER ? 'pointermove'   : 'touchmove';
+            var EV_UP     = HAS_POINTER ? 'pointerup'     : 'touchend';
+            var EV_CANCEL = HAS_POINTER ? 'pointercancel' : 'touchcancel';
+            /* Down/move/up/cancel never call preventDefault → passive.   */
+            /* The click listener DOES preventDefault → not passive.      */
+            var MOVE_OPTS  = { capture: true, passive: true };
+            var CLICK_OPTS = { capture: true };
+            var SWIPE_MIN = 50; /* px of horizontal travel = a swipe      */
+            var DRAG_MAX  = 12; /* px beyond which a release is no tap    */
+
+            var gesture = { tracking: false, moved: false, row: null,
+                            startX: 0, startY: 0, lastX: 0, lastY: 0 };
+            var suppressClick = false;
+            var gesturesOn = false;
+
+            function resetGesture() {
+                gesture.tracking = false;
+                gesture.moved = false;
+                gesture.row = null;
+            }
+
+            function point(e) {
+                if (e.touches && e.touches.length) { return e.touches[0]; }
+                if (e.changedTouches && e.changedTouches.length) { return e.changedTouches[0]; }
+                return e;
+            }
+
+            function findHandle(row, forward) {
+                try {
+                    var scope = row.closest('.lolomoRow, .rowContainer') || row;
+                    var h = scope.querySelector(forward ? '.handleNext' : '.handlePrev') ||
+                            scope.querySelector(forward ? '[data-uia="slider-next"]' : '[data-uia="slider-prev"]');
+                    if (!h || typeof h.click !== 'function') { return null; }
+                    if (h.disabled) { return null; }
+                    /* Hidden or inert handles (first page has no prev):  */
+                    /* do nothing rather than guess.                      */
+                    if (!(h.offsetWidth > 0 && h.offsetHeight > 0)) { return null; }
+                    var cs = window.getComputedStyle(h);
+                    if (cs && (cs.display === 'none' || cs.visibility === 'hidden' ||
+                               cs.pointerEvents === 'none')) { return null; }
+                    return h;
+                } catch (e) { return null; }
+            }
+
+            function onDown(e) {
+                try {
+                    /* Secondary pointers must not clobber the primary    */
+                    /* gesture's state — guard before any reset.          */
+                    if (HAS_POINTER) {
+                        if (e.isPrimary === false) { return; }
+                        if (typeof e.button === 'number' && e.button !== 0) { return; }
+                    }
+                    /* A fresh primary press always re-arms clicks, so a  */
+                    /* stale suppression flag can never eat a later tap.  */
+                    suppressClick = false;
+                    resetGesture();
+                    if (!root.hasAttribute('data-nv-route')) { return; }
+                    var p = point(e);
+                    if (typeof p.clientX !== 'number') { return; }
+                    gesture.tracking = true;
+                    gesture.startX = p.clientX;
+                    gesture.startY = p.clientY;
+                    gesture.lastX = p.clientX;
+                    gesture.lastY = p.clientY;
+                    /* Rows virtualize — resolve the container NOW, at    */
+                    /* gesture time, never via observers.                 */
+                    var t = e.target;
+                    if (t && t.nodeType !== 1) { t = t.parentElement || null; }
+                    gesture.row = (t && typeof t.closest === 'function')
+                        ? t.closest('.lolomoRow, .slider, [data-uia*="slider"]')
+                        : null;
+                } catch (err) { try { resetGesture(); } catch (e2) { /* fail open */ } }
+            }
+
+            function onMove(e) {
+                try {
+                    if (!gesture.tracking) { return; }
+                    if (HAS_POINTER && e.isPrimary === false) { return; }
+                    var p = point(e);
+                    if (typeof p.clientX !== 'number') { return; }
+                    gesture.lastX = p.clientX;
+                    gesture.lastY = p.clientY;
+                    if (!gesture.moved &&
+                        (Math.abs(p.clientX - gesture.startX) > DRAG_MAX ||
+                         Math.abs(p.clientY - gesture.startY) > DRAG_MAX)) {
+                        gesture.moved = true;
+                    }
+                } catch (err) { /* fail open */ }
+            }
+
+            function onUp(e) {
+                try {
+                    if (!gesture.tracking) { return; }
+                    if (HAS_POINTER && e.isPrimary === false) { return; }
+                    var p = point(e);
+                    if (typeof p.clientX === 'number') {
+                        gesture.lastX = p.clientX;
+                        gesture.lastY = p.clientY;
+                    }
+                    var dx = gesture.lastX - gesture.startX;
+                    var dy = gesture.lastY - gesture.startY;
+                    var moved = gesture.moved;
+                    var row = gesture.row;
+                    resetGesture();
+                    if (!root.hasAttribute('data-nv-route')) { return; }
+                    /* Swipe-to-page: horizontal, decisive, started in a  */
+                    /* row. Swipe left = content follows finger = next.   */
+                    if (row && Math.abs(dx) >= SWIPE_MIN && Math.abs(dx) > 2 * Math.abs(dy)) {
+                        var handle = findHandle(row, dx < 0);
+                        if (handle) { handle.click(); }
+                    }
+                    /* Arm suppression only AFTER the programmatic click  */
+                    /* above (it dispatches synchronously), so we swallow */
+                    /* the browser-synthesized click that trails a real   */
+                    /* drag — never our own arrow click, and never a      */
+                    /* clean sub-threshold tap. Final displacement also   */
+                    /* counts: coalesced pointermoves may never latch     */
+                    /* `moved` even though the pointer clearly travelled. */
+                    if (moved || Math.abs(dx) > DRAG_MAX || Math.abs(dy) > DRAG_MAX) {
+                        suppressClick = true;
+                    }
+                } catch (err) { try { resetGesture(); } catch (e2) { /* fail open */ } }
+            }
+
+            function onCancel() {
+                try {
+                    resetGesture();
+                    suppressClick = false;
+                } catch (err) { /* fail open */ }
+            }
+
+            function onClick(e) {
+                try {
+                    if (!suppressClick) { return; }
+                    /* Scripted clicks (ours or Netflix's) pass through.  */
+                    if (e.isTrusted === false) { return; }
+                    suppressClick = false; /* one-shot */
+                    if (!root.hasAttribute('data-nv-route')) { return; }
+                    e.preventDefault();
+                    e.stopPropagation();
+                } catch (err) { suppressClick = false; }
+            }
+
+            function addGestureListeners() {
+                try {
+                    if (gesturesOn) { return; }
+                    document.addEventListener(EV_DOWN, onDown, MOVE_OPTS);
+                    document.addEventListener(EV_MOVE, onMove, MOVE_OPTS);
+                    document.addEventListener(EV_UP, onUp, MOVE_OPTS);
+                    document.addEventListener(EV_CANCEL, onCancel, MOVE_OPTS);
+                    document.addEventListener('click', onClick, CLICK_OPTS);
+                    gesturesOn = true;
+                } catch (err) { /* fail open */ }
+            }
+
+            function removeGestureListeners() {
+                try {
+                    document.removeEventListener(EV_DOWN, onDown, MOVE_OPTS);
+                    document.removeEventListener(EV_MOVE, onMove, MOVE_OPTS);
+                    document.removeEventListener(EV_UP, onUp, MOVE_OPTS);
+                    document.removeEventListener(EV_CANCEL, onCancel, MOVE_OPTS);
+                    document.removeEventListener('click', onClick, CLICK_OPTS);
+                    gesturesOn = false;
+                    resetGesture();
+                    suppressClick = false;
+                } catch (err) { /* fail open */ }
+            }
+
             window.__nvTreatments = {
                 enable: function () {
                     try {
@@ -134,6 +332,7 @@ enum NetflixPageTreatments {
                         /* catches back/forward instantly.                  */
                         if (timer === null) { timer = setInterval(apply, 400); }
                         window.addEventListener('popstate', apply);
+                        addGestureListeners();
                     } catch (e) { /* fail open */ }
                 },
                 disable: function () {
@@ -142,7 +341,30 @@ enum NetflixPageTreatments {
                         root.removeAttribute('data-nv-route');
                         if (timer !== null) { clearInterval(timer); timer = null; }
                         window.removeEventListener('popstate', apply);
+                        removeGestureListeners();
                     } catch (e) { /* fail open */ }
+                },
+                /* Drives Netflix's own client-side router by clicking    */
+                /* its (CSS-hidden) header nav link for the target path — */
+                /* a section switch with no document reload. Returns      */
+                /* whether a matching link was found; false → the native  */
+                /* side performs a normal load.                           */
+                navigate: function (path) {
+                    try {
+                        if (root.hasAttribute('data-nv-off')) { return false; }
+                        if (typeof path !== 'string' || path.charAt(0) !== '/') { return false; }
+                        var links = document.querySelectorAll(
+                            '.pinning-header a[href], .tabbed-primary-navigation a[href]');
+                        for (var i = 0; i < links.length; i++) {
+                            var href = (links[i].getAttribute('href') || '').split('?')[0];
+                            if (href === path) {
+                                links[i].click();
+                                apply();
+                                return true;
+                            }
+                        }
+                        return false;
+                    } catch (e) { return false; }
                 }
             };
 
