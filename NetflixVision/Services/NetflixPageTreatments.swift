@@ -105,6 +105,11 @@ enum NetflixPageTreatments {
                 ':root[data-nv-route] { color-scheme: dark; }',
                 ':root[data-nv-route] .lolomoRow, :root[data-nv-route] .slider, :root[data-nv-route] .title-card',
                 '  { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }',
+
+                /* The system drags any image or link out of the window   */
+                /* and opens it in Safari — an app never does that.       */
+                ':root[data-nv-route] img, :root[data-nv-route] a',
+                '  { -webkit-user-drag: none; }',
                 ':root[data-nv-route] input, :root[data-nv-route] textarea',
                 '  { -webkit-user-select: auto !important; user-select: auto !important; }'
             ].join('\n');
