@@ -270,6 +270,19 @@ private struct NetflixSettingsView: View {
     var body: some View {
         NavigationStack {
             Form {
+                Section {
+                    Toggle(
+                        "Streamlined Web View",
+                        systemImage: "wand.and.stars",
+                        isOn: Binding(
+                            get: { session.isPageTreatmentsEnabled },
+                            set: { session.setPageTreatmentsEnabled($0) }
+                        )
+                    )
+                } footer: {
+                    Text("Hides Netflix's duplicate website menu and other browser leftovers on browse pages. Turn off if a page ever looks wrong.")
+                }
+
                 Section("Troubleshooting") {
                     Button("Reload Page", systemImage: "arrow.clockwise") {
                         session.reload()
