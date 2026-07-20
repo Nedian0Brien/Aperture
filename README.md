@@ -67,11 +67,20 @@ xcodebuild \
 
 Simulator browsing, sign-in and catalogue navigation work. Netflix protected video does not: visionOS Simulator lacks the device FairPlay playback path required by Netflix. Netflix may show error `S7702-1003` when playback starts. That error is expected in Simulator and does not prove that routing, cookies or account sign-in failed.
 
-Only a physical Apple Vision Pro can answer whether Netflix's current website permits protected playback in this app. Device playback is still unverified.
+Only a physical Apple Vision Pro can answer whether Netflix's current website permits protected playback in this app. Physical installation and launch are verified; protected device playback remains unverified until a title is played on the headset.
 
 ## Pair, install and launch on Apple Vision Pro
 
 Keep the headset awake, unlocked and on the same network as the Mac. Open Settings > General > Remote Devices on Apple Vision Pro, then add the nearby headset in Xcode's Devices and Simulators window (Device Hub in newer Xcode builds). Approve the pairing and Developer Mode prompts on the headset.
+
+If Xcode 26.6 does not list the headset even though it appears under Remote Devices, Safari can establish the missing remote-development trust:
+
+1. In Safari > Settings > Advanced, enable **Show features for web developers**.
+2. Keep Remote Devices open on Apple Vision Pro.
+3. In Safari, open Develop > Inspect Apps and Devices and select Apple Vision Pro under Connected Devices.
+4. Return to Xcode or `devicectl`. The headset should now appear as a persistent visionOS destination.
+
+Safari may say **Enable Web Inspector on device** after selection. Web Inspector is only needed to inspect web pages; it is not required to install this app. This pairing route was verified with Xcode 26.6 and visionOS 26.5.
 
 Once CoreDevice can see the headset, list and pair it from Terminal if needed:
 
@@ -115,8 +124,9 @@ Status on 20 July 2026:
 
 - Simulator build, launch, sign-in and catalogue browsing have been checked.
 - The automated suite passes: 15 test cases, with 22 executions reported by Xcode including parameterized runs.
-- A signed generic arm64 visionOS device build succeeds.
-- Apple Vision Pro is not yet paired or visible to this Mac. The app has not been installed or launched on physical hardware, and protected playback has not been checked there.
+- A signed arm64 device build succeeds for Apple Vision Pro running visionOS 26.5.
+- Physical pairing, Developer Mode, installation and launch are verified. The on-device app process remained alive after launch.
+- Netflix protected playback on physical hardware has not yet been confirmed.
 
 ## Account and privacy
 
