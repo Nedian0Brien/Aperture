@@ -2,6 +2,7 @@ import Foundation
 
 struct NetflixURLPolicy: Sendable {
     static let homeURL = makeURL(path: "/browse")
+    static let searchLandingURL = makeURL(path: "/search")
     static let accountURL = makeURL(path: "/account")
     static let manageProfilesURL = makeURL(path: "/profiles/manage")
     static let signOutURL = makeURL(path: "/logout")

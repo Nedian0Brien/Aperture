@@ -16,8 +16,11 @@ final class NetflixWebSession: NSObject {
         static let lastURL = "netflix.lastSafeURL"
     }
 
+    private static let externalURLSchemes: Set<String> = ["http", "https", "mailto", "itms-apps"]
+
     private let defaults: UserDefaults
     @ObservationIgnored private var webViewStorage: WKWebView?
+    @ObservationIgnored private var webViewObservations: [NSKeyValueObservation] = []
     private var didRequestStart = false
     private var didStart = false
     private var consecutiveProcessTerminations = 0
@@ -80,12 +83,38 @@ final class NetflixWebSession: NSObject {
 #endif
 
         webViewStorage = webView
+        observeWebViewState(of: webView)
         startIfReady()
         return webView
     }
 
-    var selectedDestination: NetflixDestination? {
-        NetflixDestination.allCases.first(where: { $0.matches(currentURL) })
+    /// Netflix is a single-page app: most route changes never touch
+    /// `WKNavigationDelegate`. KVO on the web view itself is the only source
+    /// of truth that also covers `history.pushState` routing.
+    private func observeWebViewState(of webView: WKWebView) {
+        let onChange: @Sendable (WKWebView, Any) -> Void = { [weak self] _, _ in
+            MainActor.assumeIsolated { self?.webViewStateChanged() }
+        }
+        webViewObservations = [
+            webView.observe(\.url, changeHandler: onChange),
+            webView.observe(\.canGoBack, changeHandler: onChange),
+            webView.observe(\.canGoForward, changeHandler: onChange),
+            webView.observe(\.estimatedProgress, changeHandler: onChange)
+        ]
+    }
+
+    private func webViewStateChanged() {
+        guard let webView = webViewStorage else { return }
+        currentURL = webView.url
+        canGoBack = webView.canGoBack
+        canGoForward = webView.canGoForward
+        estimatedProgress = webView.estimatedProgress
+        persistCurrentURLIfSafe()
+    }
+
+    var isWatching: Bool {
+        guard let currentURL else { return false }
+        return NetflixURLPolicy.isWatchPlaybackURL(currentURL)
     }
 
     var isShowingLaunchSurface: Bool {
@@ -111,9 +140,8 @@ final class NetflixWebSession: NSObject {
         load(destination.url)
     }
 
-    func search(for query: String) {
-        guard let url = NetflixURLPolicy.searchURL(for: query) else { return }
-        load(url)
+    func openSearch() {
+        load(NetflixURLPolicy.searchLandingURL)
     }
 
     func openAccount() {
@@ -124,7 +152,7 @@ final class NetflixWebSession: NSObject {
         load(NetflixURLPolicy.manageProfilesURL)
     }
 
-    func signOutOnThisHeadset() async {
+    func signOut() async {
         if let webViewStorage {
             await webViewStorage.pauseAllMediaPlayback()
         }
@@ -160,13 +188,11 @@ final class NetflixWebSession: NSObject {
     func goBack() {
         guard let webView = webViewStorage, webView.canGoBack else { return }
         webView.goBack()
-        updateBrowserState()
     }
 
     func goForward() {
         guard let webView = webViewStorage, webView.canGoForward else { return }
         webView.goForward()
-        updateBrowserState()
     }
 
     func reload() {
@@ -184,8 +210,11 @@ final class NetflixWebSession: NSObject {
         load(netflixURL)
     }
 
-    func scenePhaseChanged(isActive: Bool) async {
-        guard isActive == false, let webViewStorage else { return }
+    /// Pauses playback only when the app truly leaves the shared space. On
+    /// visionOS a scene turns `.inactive` whenever the user focuses another
+    /// app's window; pausing there would break side-by-side viewing.
+    func pauseMediaForBackground() async {
+        guard let webViewStorage else { return }
         await webViewStorage.pauseAllMediaPlayback()
     }
 
@@ -216,15 +245,13 @@ final class NetflixWebSession: NSObject {
 
     private func navigationStarted() {
         isLoading = true
-        estimatedProgress = max(estimatedProgress, 0.08)
         navigationFailure = nil
-        updateBrowserState()
+        webViewStateChanged()
     }
 
     private func navigationCommitted() {
         hasCommittedContent = true
-        estimatedProgress = max(estimatedProgress, 0.55)
-        updateBrowserState()
+        webViewStateChanged()
     }
 
     private func navigationFinished() {
@@ -233,8 +260,7 @@ final class NetflixWebSession: NSObject {
         estimatedProgress = 1
         navigationFailure = nil
         consecutiveProcessTerminations = 0
-        updateBrowserState()
-        persistCurrentURLIfSafe()
+        webViewStateChanged()
     }
 
     private func navigationFailed(_ error: Error) {
@@ -242,21 +268,20 @@ final class NetflixWebSession: NSObject {
         if nsError.domain == NSURLErrorDomain, nsError.code == NSURLErrorCancelled {
             return
         }
+        // WebKit reports "frame load interrupted" (102) when a navigation is
+        // cancelled by policy — e.g. handing an external link to the system.
+        // That is routine, not a failure worth a full-screen overlay.
+        if nsError.domain == "WebKitErrorDomain", nsError.code == 102 {
+            return
+        }
 
         isLoading = false
-        updateBrowserState()
+        webViewStateChanged()
         navigationFailure = NavigationFailure(
             title: String(localized: "Netflix couldn’t load"),
             message: error.localizedDescription,
             canRetry: true
         )
-    }
-
-    private func updateBrowserState() {
-        guard let webView = webViewStorage else { return }
-        currentURL = webView.url
-        canGoBack = webView.canGoBack
-        canGoForward = webView.canGoForward
     }
 
     private func persistCurrentURLIfSafe() {
@@ -285,7 +310,9 @@ extension NetflixWebSession: WKNavigationDelegate {
         }
 
         if navigationAction.targetFrame?.isMainFrame == false {
-            decisionHandler(url.scheme?.lowercased() == "https" ? .allow : .cancel)
+            let isSafeSubframeURL = url.scheme?.lowercased() == "https"
+                || url.absoluteString == "about:blank"
+            decisionHandler(isSafeSubframeURL ? .allow : .cancel)
             return
         }
 
@@ -307,7 +334,7 @@ extension NetflixWebSession: WKNavigationDelegate {
             return
         }
 
-        if ["http", "https"].contains(url.scheme?.lowercased() ?? "") {
+        if Self.externalURLSchemes.contains(url.scheme?.lowercased() ?? "") {
             externalURL = url
         }
         decisionHandler(.cancel)
@@ -364,9 +391,15 @@ extension NetflixWebSession: WKUIDelegate {
             return nil
         }
 
+        // window.open("about:blank") would replace the live Netflix page with
+        // an empty one; popups only follow into this web view for real pages.
+        if url.absoluteString == "about:blank" {
+            return nil
+        }
+
         if NetflixURLPolicy.allowsInApp(url) {
             webView.load(navigationAction.request)
-        } else if ["http", "https"].contains(url.scheme?.lowercased() ?? "") {
+        } else if Self.externalURLSchemes.contains(url.scheme?.lowercased() ?? "") {
             externalURL = url
         }
         return nil
