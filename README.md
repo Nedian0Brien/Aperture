@@ -6,13 +6,17 @@ That boundary is deliberate. Netflix provides neither a public catalogue/playbac
 
 ## Current experience
 
-- A leading ornament outside the content window for Search, Home, TV Shows, Movies, New & Popular, My List and account actions
+- The system tab bar (a native visionOS glass ornament with gaze-expansion labels) for Search, Home, TV Shows, Movies, New & Popular and My List
+- A glass account ornament at the window's top-trailing corner: Account, Manage Profiles, Settings and Sign Out with confirmation
+- A Settings sheet for maintenance: reload, open the current page in Safari, and Clear Sign-In Data
+- Cinema treatment during playback: surroundings dim and all app chrome hides on watch pages
 - One persistent web session, so Netflix cookies and an accepted sign-in survive app relaunches
 - The real Netflix HTTPS sign-in form, which can participate in visionOS Password AutoFill
-- Native back, forward, reload, search, account, profile, sign-out and local-session reset controls
-- Inline media, AirPlay and element fullscreen settings, with media paused when the app enters the background
-- Netflix-only top-level navigation, safe HTTPS child-frame handling and external links opened by the system
+- Web state tracked by key-value observation, so tab selection, progress and restoration follow Netflix's single-page routing
+- Inline media, AirPlay and element fullscreen settings, with media paused when the app truly enters the background
+- Netflix-only top-level navigation, safe child-frame handling, and external links (web, mail, App Store) opened by the system
 - Web-content-process recovery and last-page restoration that excludes sign-in, account, billing, payment and watch URLs
+- A registered `netflixvision://` URL scheme for deep links into home, sections, search and titles
 
 Password AutoFill is not forced or emulated. Whether a saved password appears is decided by visionOS, the selected password provider and Netflix's current form markup. The app never reads the suggested password.
 
@@ -21,10 +25,11 @@ Password AutoFill is not forced or emulated. Whether a saved password appears is
 | Layer | Responsibility |
 | --- | --- |
 | `NetflixVisionApp.swift` | Owns the spatial window and the session for the life of the app. |
-| `NetflixExperienceView.swift` | Draws the external ornament, browser toolbar, search, launch state and recovery UI. |
-| `PersistentNetflixWebView.swift` | Creates the single `WKWebView` at SwiftUI's UIKit boundary. |
-| `NetflixWebSession.swift` | Configures WebKit, website data, navigation, playback behavior and process recovery. |
+| `NetflixExperienceView.swift` | The system `TabView`, account ornament, Settings sheet, launch state and recovery UI. |
+| `PersistentNetflixWebView.swift` | Hosts the single `WKWebView`, re-parenting it into whichever tab is selected. |
+| `NetflixWebSession.swift` | Configures WebKit, observes web state, and owns navigation, playback behavior and process recovery. |
 | `NetflixURLPolicy.swift` | Restricts routes, builds searches and deep links, and filters pages that may be restored. |
+| `NetflixTab.swift` | Maps tab selection to Netflix destinations and back from observed URLs. |
 
 The web view is created in `UIViewRepresentable.makeUIView`, rather than during SwiftUI app initialization. Delayed content touches are disabled to avoid a visionOS Simulator UIKit abort before ordinary webpage clicks reach WebKit.
 
@@ -120,19 +125,19 @@ If signing fails, select the `NetflixVision` target in Xcode, choose a developme
 
 ## Verification status
 
-Status on 20 July 2026:
+Status on 20 July 2026, after the TabView rebuild:
 
-- Simulator build, launch, sign-in and catalogue browsing have been checked.
-- The automated suite passes: 15 test cases, with 22 executions reported by Xcode including parameterized runs.
-- A signed arm64 device build succeeds for Apple Vision Pro running visionOS 26.5.
-- Physical pairing, Developer Mode, installation and launch are verified. The on-device app process remained alive after launch.
-- Netflix protected playback on physical hardware has not yet been confirmed.
+- Simulator build, launch, sign-in and catalogue browsing have been checked; `DesignResources/Validation/web-experience-tabview.png` captures the shipped experience with the native tab ornament and URL-synced selection.
+- The automated suite passes: 6 URL-policy test functions (11 executions including parameterized runs). The suite covers routing policy only; the web session layer is verified manually.
+- An earlier fully native mock-catalog layer (71% of the codebase) was unreachable from the app entry point and has been deleted; earlier validation screenshots depicted that dead layer and were removed with it.
+- A signed arm64 device build succeeds for Apple Vision Pro running visionOS 26.5. Physical pairing, Developer Mode, installation and launch are verified.
+- Netflix protected playback on physical hardware has not yet been confirmed. This remains the open existential question: play any title on device to answer it.
 
 ## Account and privacy
 
 Netflix credentials go straight into Netflix's HTTPS page. The app stores no Netflix username or password in its own models, files or preferences. WebKit's default website-data store keeps Netflix cookies and site data so a session can survive relaunches.
 
-`Reset Netflix Session` removes this app's Netflix website data and its saved restoration URL. It does not change the Netflix account or sign out other devices. The saved restoration URL never includes query strings, fragments, or sensitive account, login, payment, password and playback routes.
+`Clear Sign-In Data` (in Settings) removes this app's Netflix website data and its saved restoration URL. It does not change the Netflix account or sign out other devices. The saved restoration URL never includes query strings, fragments, or sensitive account, login, payment, password and playback routes.
 
 The custom URL scheme is `netflixvision://`. It accepts only the Netflix routes defined by `NetflixURLPolicy`.
 
