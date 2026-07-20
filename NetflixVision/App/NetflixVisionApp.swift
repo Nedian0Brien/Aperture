@@ -18,11 +18,6 @@ struct NetflixVisionApp: App {
                     netflixSession.reload()
                 }
                 .keyboardShortcut("r")
-
-                Button("Search", systemImage: "magnifyingglass") {
-                    netflixSession.openSearch()
-                }
-                .keyboardShortcut("f")
             }
             CommandMenu("History") {
                 Button("Back") {

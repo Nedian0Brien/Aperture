@@ -7,6 +7,8 @@ struct NetflixExperienceView: View {
     @State private var selectedTab = NetflixTab.destination(.home)
     @State private var isShowingSettings = false
     @State private var isShowingSignOutConfirmation = false
+    @State private var searchText = ""
+    @FocusState private var isSearchFocused: Bool
 
     /// TabView writes selection through this binding so a tap always
     /// navigates — including re-tapping the highlighted tab after the web
@@ -48,6 +50,13 @@ struct NetflixExperienceView: View {
                 .allowsHitTesting(hidesChrome == false)
                 .animation(.easeInOut(duration: 0.25), value: hidesChrome)
         }
+        .ornament(
+            visibility: showsSearchField ? .visible : .hidden,
+            attachmentAnchor: .scene(.top),
+            contentAlignment: .bottom
+        ) {
+            searchField
+        }
         .task {
             session.start()
         }
@@ -58,6 +67,10 @@ struct NetflixExperienceView: View {
             if let tab = NetflixTab(matching: url) {
                 selectedTab = tab
             }
+        }
+        .onChange(of: selectedTab) { _, tab in
+            // Landing on Search focuses the field; the query drives the load.
+            isSearchFocused = (tab == .search)
         }
         .onChange(of: session.externalURL) { _, _ in
             openPendingExternalURL()
@@ -123,14 +136,51 @@ struct NetflixExperienceView: View {
         .glassBackgroundEffect(in: .circle)
     }
 
-    private func navigate(to tab: NetflixTab) {
-        guard NetflixTab(matching: session.currentURL) != tab else { return }
-        switch tab {
-        case .search:
-            session.openSearch()
-        case .destination(let destination):
-            session.go(to: destination)
+    private var showsSearchField: Bool {
+        selectedTab == .search && hidesChrome == false
+    }
+
+    private var searchField: some View {
+        HStack(spacing: 12) {
+            Image(systemName: "magnifyingglass")
+                .foregroundStyle(.secondary)
+
+            TextField("Search films, series, and genres", text: $searchText)
+                .textFieldStyle(.plain)
+                .frame(width: 380)
+                .focused($isSearchFocused)
+                .submitLabel(.search)
+                .onSubmit(runSearch)
+
+            if searchText.isEmpty == false {
+                Button {
+                    searchText = ""
+                    isSearchFocused = true
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .foregroundStyle(.secondary)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Clear search")
+            }
         }
+        .padding(.horizontal, 22)
+        .padding(.vertical, 15)
+        .glassBackgroundEffect(in: .capsule)
+    }
+
+    private func runSearch() {
+        let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard query.isEmpty == false else { return }
+        session.search(for: query)
+    }
+
+    private func navigate(to tab: NetflixTab) {
+        // Search is query-driven — selecting the tab focuses the field
+        // (handled in onChange) rather than loading a blank results page.
+        guard case .destination(let destination) = tab else { return }
+        guard NetflixTab(matching: session.currentURL) != tab else { return }
+        session.go(to: destination)
     }
 
     private func openPendingExternalURL() {
@@ -144,6 +194,17 @@ private struct NetflixWebContentView: View {
 
     let tab: NetflixTab
     let selectedTab: NetflixTab
+
+    /// The Search tab before any query has run: show a native prompt rather
+    /// than the browse page the shared web view is still displaying.
+    private var isSearchTabIdle: Bool {
+        tab == .search
+            && selectedTab == .search
+            && session.searchQuery == nil
+            && session.isShowingWelcome == false
+            && session.isShowingLaunchSurface == false
+            && session.navigationFailure == nil
+    }
 
     var body: some View {
         ZStack {
@@ -163,6 +224,11 @@ private struct NetflixWebContentView: View {
                 }
                 .allowsHitTesting(false)
                 .transition(.opacity.animation(.easeInOut(duration: 0.25)))
+            }
+
+            if isSearchTabIdle {
+                NetflixSearchIdleView()
+                    .transition(.opacity)
             }
 
             if session.isShowingWelcome, session.navigationFailure == nil {
@@ -201,6 +267,19 @@ private struct NetflixWebContentView: View {
         .animation(.easeInOut(duration: 0.3), value: session.isShowingLaunchSurface)
         .animation(.easeInOut(duration: 0.3), value: session.isShowingWelcome)
         .animation(.easeInOut(duration: 0.3), value: session.navigationFailure)
+    }
+}
+
+private struct NetflixSearchIdleView: View {
+    var body: some View {
+        ZStack {
+            Color.black
+            ContentUnavailableView(
+                "Search Netflix",
+                systemImage: "magnifyingglass",
+                description: Text("Find films, series, and genres by title, person, or keyword.")
+            )
+        }
     }
 }
 

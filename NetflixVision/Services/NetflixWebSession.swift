@@ -215,8 +215,25 @@ final class NetflixWebSession: NSObject {
         navigate(to: destination.url)
     }
 
-    func openSearch() {
-        navigate(to: NetflixURLPolicy.searchLandingURL)
+    /// Netflix search is query-driven: a bare /search page has nothing to
+    /// show and bounces back to browse, so search only navigates once there
+    /// is a query to run.
+    func search(for query: String) {
+        guard let url = NetflixURLPolicy.searchURL(for: query) else { return }
+        load(url)
+    }
+
+    /// The active search query, or nil when the current page is not a
+    /// results page — drives the Search tab's empty state.
+    var searchQuery: String? {
+        guard let currentURL,
+              currentURL.path.lowercased() == "/search",
+              let items = URLComponents(url: currentURL, resolvingAgainstBaseURL: false)?.queryItems,
+              let q = items.first(where: { $0.name == "q" })?.value,
+              q.isEmpty == false else {
+            return nil
+        }
+        return q
     }
 
     /// Tab taps reuse session history when the target page is already in

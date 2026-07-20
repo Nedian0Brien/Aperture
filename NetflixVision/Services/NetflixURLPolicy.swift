@@ -96,6 +96,9 @@ struct NetflixURLPolicy: Sendable {
         guard sensitiveRestorationPrefixes.contains(where: path.hasPrefix) == false else {
             return nil
         }
+        // A search page is only meaningful with its query, which is stripped
+        // below; restore the results-less landing would just bounce to browse.
+        guard path != "/search" else { return nil }
 
         var components = URLComponents(url: url, resolvingAgainstBaseURL: false)
         components?.scheme = "https"
