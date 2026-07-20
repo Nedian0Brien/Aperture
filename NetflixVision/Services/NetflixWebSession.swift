@@ -233,12 +233,28 @@ final class NetflixWebSession: NSObject {
 
         let list = webView.backForwardList
         let candidates = Array(list.backList.reversed()) + list.forwardList
-        guard let item = candidates.first(where: { NetflixTab(matching: $0.url) == targetTab }),
-              webView.go(to: item) != nil else {
-            load(url)
+        if let item = candidates.first(where: { NetflixTab(matching: $0.url) == targetTab }),
+           webView.go(to: item) != nil {
+            didStart = true
             return
         }
-        didStart = true
+
+        // First visit to a section: Netflix's own client-side router can
+        // switch without a document reload — much faster than a full load
+        // and no white flash. A miss falls back to the normal load.
+        if isPageTreatmentsEnabled, NetflixTab(matching: webView.url) != nil {
+            didStart = true
+            let script = "window.__nvTreatments ? window.__nvTreatments.navigate('\(url.path)') : false"
+            webView.evaluateJavaScript(script, in: nil, in: .defaultClient) { [weak self] result in
+                let handled = ((try? result.get()) as? Bool) ?? false
+                if handled == false {
+                    self?.load(url)
+                }
+            }
+            return
+        }
+
+        load(url)
     }
 
     func openAccount() {
