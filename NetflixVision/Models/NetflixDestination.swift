@@ -14,9 +14,9 @@ enum NetflixDestination: String, CaseIterable, Identifiable, Sendable {
         case .home:
             String(localized: "Home")
         case .television:
-            String(localized: "TV Shows")
+            String(localized: "Series")
         case .movies:
-            String(localized: "Movies")
+            String(localized: "Films")
         case .latest:
             String(localized: "New & Popular")
         case .myList:

@@ -89,10 +89,13 @@ final class NetflixWebSession: NSObject {
         webView.backgroundColor = .black
         webView.underPageBackgroundColor = .black
         webView.scrollView.backgroundColor = .black
-        // visionOS 26's delayed-touch recognizer can abort in UIKit before a
-        // webpage receives an ordinary click. Let WebKit content receive the
-        // touch immediately instead of routing it through that recognizer.
+#if targetEnvironment(simulator)
+        // The Simulator's delayed-touch recognizer can abort in UIKit before
+        // a webpage receives an ordinary click. On device the default delay
+        // is correct — it lets the scroll view rule out a pan before content
+        // sees the touch, reducing accidental tile hits during scrolling.
         webView.scrollView.delaysContentTouches = false
+#endif
         webView.allowsBackForwardNavigationGestures = false
         // Catalog tiles are anchors; a held pinch would pop Safari's
         // link-preview platter with a URL — the loudest browser tell left.
