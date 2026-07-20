@@ -21,6 +21,7 @@ final class NetflixWebSession: NSObject {
     private let defaults: UserDefaults
     @ObservationIgnored private var webViewStorage: WKWebView?
     @ObservationIgnored private var webViewObservations: [NSKeyValueObservation] = []
+    private var pendingURL: URL?
     private var didRequestStart = false
     private var didStart = false
     private var consecutiveProcessTerminations = 0
@@ -109,7 +110,12 @@ final class NetflixWebSession: NSObject {
         canGoBack = webView.canGoBack
         canGoForward = webView.canGoForward
         estimatedProgress = webView.estimatedProgress
-        persistCurrentURLIfSafe()
+        // Persist only settled pages: while loading, currentURL is a
+        // provisional destination that may still fail and would otherwise
+        // overwrite the last good restoration point.
+        if isLoading == false {
+            persistCurrentURLIfSafe()
+        }
     }
 
     var isWatching: Bool {
@@ -128,12 +134,13 @@ final class NetflixWebSession: NSObject {
 
     private func startIfReady() {
         guard didRequestStart, didStart == false, webViewStorage != nil else { return }
-        didStart = true
 
         let restoredURL = defaults.string(forKey: DefaultsKey.lastURL)
             .flatMap(URL.init(string:))
             .flatMap(NetflixURLPolicy.restorationURL)
-        load(restoredURL ?? NetflixURLPolicy.homeURL)
+        let target = pendingURL ?? restoredURL ?? NetflixURLPolicy.homeURL
+        pendingURL = nil
+        load(target)
     }
 
     func go(to destination: NetflixDestination) {
@@ -207,7 +214,15 @@ final class NetflixWebSession: NSObject {
 
     func handleDeepLink(_ url: URL) {
         guard let netflixURL = NetflixURLPolicy.netflixURL(from: url) else { return }
-        load(netflixURL)
+        // On a cold launch the deep link can arrive before the web view
+        // exists; buffer it so startIfReady honors it instead of the
+        // restored page.
+        if webViewStorage == nil {
+            pendingURL = netflixURL
+            didRequestStart = true
+        } else {
+            load(netflixURL)
+        }
     }
 
     /// Pauses playback only when the app truly leaves the shared space. On
@@ -231,6 +246,9 @@ final class NetflixWebSession: NSObject {
 
     private func load(_ url: URL) {
         guard let webView = webViewStorage else { return }
+        // Any explicit load satisfies the start handshake, so a warm deep
+        // link that lands before start() cannot be clobbered by it.
+        didStart = true
 #if targetEnvironment(simulator)
         isShowingSimulatorPlaybackNotice = false
 #endif
@@ -264,6 +282,11 @@ final class NetflixWebSession: NSObject {
     }
 
     private func navigationFailed(_ error: Error) {
+        // Reset loading state even for suppressed errors — a cancelled
+        // navigation still ended, and nothing else will clear the flag.
+        isLoading = false
+        webViewStateChanged()
+
         let nsError = error as NSError
         if nsError.domain == NSURLErrorDomain, nsError.code == NSURLErrorCancelled {
             return
@@ -275,8 +298,6 @@ final class NetflixWebSession: NSObject {
             return
         }
 
-        isLoading = false
-        webViewStateChanged()
         navigationFailure = NavigationFailure(
             title: String(localized: "Netflix couldn’t load"),
             message: error.localizedDescription,
@@ -286,7 +307,9 @@ final class NetflixWebSession: NSObject {
 
     private func persistCurrentURLIfSafe() {
         guard let url = NetflixURLPolicy.restorationURL(from: currentURL) else { return }
-        defaults.set(url.absoluteString, forKey: DefaultsKey.lastURL)
+        let value = url.absoluteString
+        guard value != defaults.string(forKey: DefaultsKey.lastURL) else { return }
+        defaults.set(value, forKey: DefaultsKey.lastURL)
     }
 
     private func configureAudioSession() {
@@ -369,7 +392,13 @@ extension NetflixWebSession: WKNavigationDelegate {
         consecutiveProcessTerminations += 1
 
         if consecutiveProcessTerminations <= 2 {
-            webView.reload()
+            // A crash before the first commit leaves url nil, making
+            // reload() a no-op that would strand the launch splash.
+            if webView.url == nil {
+                load(NetflixURLPolicy.homeURL)
+            } else {
+                webView.reload()
+            }
         } else {
             navigationFailure = NavigationFailure(
                 title: String(localized: "Netflix needs to reload"),

@@ -4,20 +4,34 @@ struct NetflixExperienceView: View {
     @Environment(NetflixWebSession.self) private var session
     @Environment(\.openURL) private var openURL
     @Environment(\.scenePhase) private var scenePhase
-    @State private var selectedTab = NetflixTab.destination(.home)
+    @State private var selectedTab: NetflixTab? = .destination(.home)
     @State private var isShowingSettings = false
     @State private var isShowingSignOutConfirmation = false
 
-    var body: some View {
-        TabView(selection: $selectedTab) {
-            Tab("Search", systemImage: "magnifyingglass", value: NetflixTab.search, role: .search) {
-                NetflixWebContentView(tab: .search, selectedTab: selectedTab)
+    /// TabView writes selection through this binding so a tap always
+    /// navigates — including re-tapping the highlighted tab after the web
+    /// view has wandered to a page no tab represents (/account, /title/…).
+    private var tabSelection: Binding<NetflixTab?> {
+        Binding(
+            get: { selectedTab },
+            set: { tab in
+                selectedTab = tab
+                guard let tab else { return }
+                navigate(to: tab)
             }
+        )
+    }
 
+    var body: some View {
+        TabView(selection: tabSelection) {
             ForEach(NetflixDestination.allCases) { destination in
                 Tab(destination.title, systemImage: destination.systemImage, value: NetflixTab.destination(destination)) {
                     NetflixWebContentView(tab: .destination(destination), selectedTab: selectedTab)
                 }
+            }
+
+            Tab("Search", systemImage: "magnifyingglass", value: NetflixTab.search, role: .search) {
+                NetflixWebContentView(tab: .search, selectedTab: selectedTab)
             }
         }
         .toolbarVisibility(session.isWatching ? .hidden : .automatic, for: .tabBar)
@@ -25,20 +39,24 @@ struct NetflixExperienceView: View {
         .ornament(
             visibility: session.isWatching ? .hidden : .visible,
             attachmentAnchor: .scene(.topTrailing),
-            contentAlignment: .bottom
+            contentAlignment: .bottomTrailing
         ) {
             accountMenu
+        }
+        .ornament(
+            visibility: showsBackButton ? .visible : .hidden,
+            attachmentAnchor: .scene(.topLeading),
+            contentAlignment: .bottomLeading
+        ) {
+            backButton
         }
         .task {
             session.start()
         }
         .onOpenURL(perform: session.handleDeepLink)
-        .onChange(of: selectedTab) { _, tab in
-            navigate(to: tab)
-        }
         .onChange(of: session.currentURL) { _, url in
-            guard let tab = NetflixTab(matching: url), tab != selectedTab else { return }
-            selectedTab = tab
+            // Honest selection: pages no tab represents deselect the rail.
+            selectedTab = NetflixTab(matching: url)
         }
         .onChange(of: session.externalURL) { _, _ in
             openPendingExternalURL()
@@ -66,6 +84,33 @@ struct NetflixExperienceView: View {
         }
     }
 
+    /// Visible whenever the web view is somewhere the tab bar cannot take
+    /// the user back from: browsing detours (/account, /title/…) and watch
+    /// pages, where it is the only piece of chrome left.
+    private var showsBackButton: Bool {
+        guard session.hasCommittedContent else { return false }
+        return session.isWatching
+            || (NetflixTab(matching: session.currentURL) == nil && session.canGoBack)
+    }
+
+    private var backButton: some View {
+        Button {
+            if session.canGoBack {
+                session.goBack()
+            } else {
+                session.go(to: .home)
+            }
+        } label: {
+            Image(systemName: "chevron.backward")
+                .font(.title3)
+                .frame(width: 60, height: 60)
+        }
+        .buttonStyle(.borderless)
+        .contentShape(.hoverEffect, .circle)
+        .accessibilityLabel("Back")
+        .glassBackgroundEffect(in: .circle)
+    }
+
     private var accountMenu: some View {
         Menu {
             Button("Account", systemImage: "person.crop.circle") {
@@ -90,11 +135,11 @@ struct NetflixExperienceView: View {
         } label: {
             Image(systemName: "person.crop.circle")
                 .font(.title3)
-                .frame(width: 48, height: 48)
+                .frame(width: 60, height: 60)
         }
         .buttonStyle(.borderless)
+        .contentShape(.hoverEffect, .circle)
         .accessibilityLabel("Account")
-        .padding(6)
         .glassBackgroundEffect(in: .circle)
     }
 
@@ -118,7 +163,7 @@ private struct NetflixWebContentView: View {
     @Environment(NetflixWebSession.self) private var session
 
     let tab: NetflixTab
-    let selectedTab: NetflixTab
+    let selectedTab: NetflixTab?
 
     var body: some View {
         ZStack {
@@ -162,6 +207,8 @@ private struct NetflixWebContentView: View {
 #endif
         }
         .ignoresSafeArea()
+        .animation(.easeInOut(duration: 0.3), value: session.isShowingLaunchSurface)
+        .animation(.easeInOut(duration: 0.3), value: session.navigationFailure)
     }
 }
 
