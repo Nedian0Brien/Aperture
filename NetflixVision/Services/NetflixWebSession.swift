@@ -241,8 +241,15 @@ final class NetflixWebSession: NSObject {
 
         // First visit to a section: Netflix's own client-side router can
         // switch without a document reload — much faster than a full load
-        // and no white flash. A miss falls back to the normal load.
-        if isPageTreatmentsEnabled, NetflixTab(matching: webView.url) != nil {
+        // and no white flash. A miss falls back to the normal load. Any
+        // signed-in non-watch page (including genre pages) hosts the SPA
+        // shell whose hidden header nav the script clicks.
+        let onSPAPage = webView.url.map {
+            NetflixURLPolicy.allowsInApp($0)
+                && NetflixURLPolicy.isWatchPlaybackURL($0) == false
+                && NetflixURLPolicy.isSignedOutURL($0) == false
+        } ?? false
+        if isPageTreatmentsEnabled, onSPAPage {
             didStart = true
             let script = "window.__nvTreatments ? window.__nvTreatments.navigate('\(url.path)') : false"
             webView.evaluateJavaScript(script, in: nil, in: .defaultClient) { [weak self] result in

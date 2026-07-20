@@ -4,19 +4,21 @@ struct NetflixExperienceView: View {
     @Environment(NetflixWebSession.self) private var session
     @Environment(\.openURL) private var openURL
     @Environment(\.scenePhase) private var scenePhase
-    @State private var selectedTab: NetflixTab? = .destination(.home)
+    @State private var selectedTab = NetflixTab.destination(.home)
     @State private var isShowingSettings = false
     @State private var isShowingSignOutConfirmation = false
 
     /// TabView writes selection through this binding so a tap always
     /// navigates — including re-tapping the highlighted tab after the web
-    /// view has wandered to a page no tab represents (/account, /title/…).
-    private var tabSelection: Binding<NetflixTab?> {
+    /// view has wandered to a page no tab represents (/account, a genre…).
+    /// Selection is never nil: the web view lives inside the selected
+    /// tab's content, so an empty selection would leave it unhosted and
+    /// the window black.
+    private var tabSelection: Binding<NetflixTab> {
         Binding(
             get: { selectedTab },
             set: { tab in
                 selectedTab = tab
-                guard let tab else { return }
                 navigate(to: tab)
             }
         )
@@ -51,8 +53,11 @@ struct NetflixExperienceView: View {
         }
         .onOpenURL(perform: session.handleDeepLink)
         .onChange(of: session.currentURL) { _, url in
-            // Honest selection: pages no tab represents deselect the rail.
-            selectedTab = NetflixTab(matching: url)
+            // Follow the page when a tab represents it; on detour pages
+            // (genres, account) the nearest tab stays selected and hosting.
+            if let tab = NetflixTab(matching: url) {
+                selectedTab = tab
+            }
         }
         .onChange(of: session.externalURL) { _, _ in
             openPendingExternalURL()
@@ -138,7 +143,7 @@ private struct NetflixWebContentView: View {
     @Environment(NetflixWebSession.self) private var session
 
     let tab: NetflixTab
-    let selectedTab: NetflixTab?
+    let selectedTab: NetflixTab
 
     var body: some View {
         ZStack {
