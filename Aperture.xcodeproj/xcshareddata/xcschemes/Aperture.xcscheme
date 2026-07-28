@@ -15,10 +15,10 @@
             buildForAnalyzing = "YES">
             <BuildableReference
                BuildableIdentifier = "primary"
-               BlueprintIdentifier = "D5317AF5B3D008CD68F8F0BF"
-               BuildableName = "NetflixVision.app"
-               BlueprintName = "NetflixVision"
-               ReferencedContainer = "container:NetflixVision.xcodeproj">
+               BlueprintIdentifier = "F0646325F3EDCECE041F6D5B"
+               BuildableName = "Aperture.app"
+               BlueprintName = "Aperture"
+               ReferencedContainer = "container:Aperture.xcodeproj">
             </BuildableReference>
          </BuildActionEntry>
       </BuildActionEntries>
@@ -33,10 +33,10 @@
       <MacroExpansion>
          <BuildableReference
             BuildableIdentifier = "primary"
-            BlueprintIdentifier = "D5317AF5B3D008CD68F8F0BF"
-            BuildableName = "NetflixVision.app"
-            BlueprintName = "NetflixVision"
-            ReferencedContainer = "container:NetflixVision.xcodeproj">
+            BlueprintIdentifier = "F0646325F3EDCECE041F6D5B"
+            BuildableName = "Aperture.app"
+            BlueprintName = "Aperture"
+            ReferencedContainer = "container:Aperture.xcodeproj">
          </BuildableReference>
       </MacroExpansion>
       <Testables>
@@ -46,10 +46,10 @@
             testExecutionOrdering = "random">
             <BuildableReference
                BuildableIdentifier = "primary"
-               BlueprintIdentifier = "36C51F6C464A9F576515D22C"
-               BuildableName = "NetflixVisionTests.xctest"
-               BlueprintName = "NetflixVisionTests"
-               ReferencedContainer = "container:NetflixVision.xcodeproj">
+               BlueprintIdentifier = "ABF1A1060F302B31B41A5DCF"
+               BuildableName = "ApertureTests.xctest"
+               BlueprintName = "ApertureTests"
+               ReferencedContainer = "container:Aperture.xcodeproj">
             </BuildableReference>
          </TestableReference>
       </Testables>
@@ -58,10 +58,10 @@
       <CodeCoverageTargets>
          <BuildableReference
             BuildableIdentifier = "primary"
-            BlueprintIdentifier = "D5317AF5B3D008CD68F8F0BF"
-            BuildableName = "NetflixVision.app"
-            BlueprintName = "NetflixVision"
-            ReferencedContainer = "container:NetflixVision.xcodeproj">
+            BlueprintIdentifier = "F0646325F3EDCECE041F6D5B"
+            BuildableName = "Aperture.app"
+            BlueprintName = "Aperture"
+            ReferencedContainer = "container:Aperture.xcodeproj">
          </BuildableReference>
       </CodeCoverageTargets>
    </TestAction>
@@ -79,10 +79,10 @@
          runnableDebuggingMode = "0">
          <BuildableReference
             BuildableIdentifier = "primary"
-            BlueprintIdentifier = "D5317AF5B3D008CD68F8F0BF"
-            BuildableName = "NetflixVision.app"
-            BlueprintName = "NetflixVision"
-            ReferencedContainer = "container:NetflixVision.xcodeproj">
+            BlueprintIdentifier = "F0646325F3EDCECE041F6D5B"
+            BuildableName = "Aperture.app"
+            BlueprintName = "Aperture"
+            ReferencedContainer = "container:Aperture.xcodeproj">
          </BuildableReference>
       </BuildableProductRunnable>
       <CommandLineArguments>
@@ -98,10 +98,10 @@
          runnableDebuggingMode = "0">
          <BuildableReference
             BuildableIdentifier = "primary"
-            BlueprintIdentifier = "D5317AF5B3D008CD68F8F0BF"
-            BuildableName = "NetflixVision.app"
-            BlueprintName = "NetflixVision"
-            ReferencedContainer = "container:NetflixVision.xcodeproj">
+            BlueprintIdentifier = "F0646325F3EDCECE041F6D5B"
+            BuildableName = "Aperture.app"
+            BlueprintName = "Aperture"
+            ReferencedContainer = "container:Aperture.xcodeproj">
          </BuildableReference>
       </BuildableProductRunnable>
       <CommandLineArguments>

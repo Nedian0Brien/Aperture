@@ -1,11 +1,11 @@
 import SwiftUI
 
 @main
-struct NetflixVisionApp: App {
+struct ApertureApp: App {
     @State private var netflixSession = NetflixWebSession()
 
     var body: some Scene {
-        Window("Netflix", id: "main") {
+        Window("Aperture", id: "main") {
             RootView()
                 .environment(netflixSession)
         }

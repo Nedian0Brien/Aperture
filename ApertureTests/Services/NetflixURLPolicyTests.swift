@@ -1,6 +1,6 @@
 import Foundation
 import Testing
-@testable import NetflixVision
+@testable import Aperture
 
 struct NetflixURLPolicyTests {
     @Test
@@ -94,20 +94,20 @@ struct NetflixURLPolicyTests {
     @Test
     func mapsSafeDeepLinks() {
         #expect(
-            NetflixURLPolicy.netflixURL(from: URL(string: "netflixvision://my-list")!)
+            NetflixURLPolicy.netflixURL(from: URL(string: "aperture://my-list")!)
                 == NetflixDestination.myList.url
         )
         #expect(
-            NetflixURLPolicy.netflixURL(from: URL(string: "netflixvision://watch/81234567")!)?.path
+            NetflixURLPolicy.netflixURL(from: URL(string: "aperture://watch/81234567")!)?.path
                 == "/watch/81234567"
         )
-        #expect(NetflixURLPolicy.netflixURL(from: URL(string: "netflixvision://watch/not-a-title")!) == nil)
+        #expect(NetflixURLPolicy.netflixURL(from: URL(string: "aperture://watch/not-a-title")!) == nil)
         #expect(
-            NetflixURLPolicy.netflixURL(from: URL(string: "netflixvision://search")!)
+            NetflixURLPolicy.netflixURL(from: URL(string: "aperture://search")!)
                 == NetflixURLPolicy.searchLandingURL
         )
         #expect(
-            NetflixURLPolicy.netflixURL(from: URL(string: "netflixvision://search?q=alien")!)?.query()
+            NetflixURLPolicy.netflixURL(from: URL(string: "aperture://search?q=alien")!)?.query()
                 == "q=alien"
         )
     }

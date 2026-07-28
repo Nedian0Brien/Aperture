@@ -108,7 +108,7 @@ struct NetflixURLPolicy: Sendable {
     }
 
     static func netflixURL(from deepLink: URL) -> URL? {
-        guard deepLink.scheme?.lowercased() == "netflixvision" else { return nil }
+        guard deepLink.scheme?.lowercased() == "aperture" else { return nil }
 
         let route = deepLink.host?.lowercased() ?? ""
         switch route {
