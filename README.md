@@ -37,7 +37,6 @@ That shell is what this repo builds. SwiftUI owns the spatial window; Netflix's 
 - **System tab bar** — the visionOS glass ornament with gaze-expansion labels for Home, Series, Films, New & Popular, My List, and Search
 - **Cinema mode** — on playback the chrome hides and your surroundings dim, like a theater
 - **Gaze scrolling** — the catalog scrolls with Look to Scroll, same as Safari and the TV app
-- **Rows answer swipes** — Netflix's desktop rows only page via hover arrows; a horizontal swipe now drives them, and drag-release misclicks are swallowed
 - **Instant section switches** — tab taps reuse WebKit session history or Netflix's own client-side router instead of reloading the page
 - **Autoplay unblocked** — billboard trailers, hover previews, and post-play next episode run without an extra click
 - **Native sign-in flow** — a welcome surface when signed out; the real Netflix HTTPS form (with visionOS Password AutoFill) when you sign in
