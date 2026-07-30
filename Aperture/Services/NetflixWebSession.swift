@@ -145,6 +145,35 @@ final class NetflixWebSession: NSObject {
         }
     }
 
+    struct SelectorHealth: Sendable, Identifiable {
+        let hook: NetflixPageTreatments.Hook
+        /// Elements matched on the page checked, or nil when the page
+        /// never answered (treatments off, or no page loaded yet).
+        let matches: Int?
+        var id: String { hook.selector }
+        var isHealthy: Bool { (matches ?? 0) > 0 }
+    }
+
+    /// Counts every required hook against whatever page is on screen.
+    /// Only meaningful on a browse surface — a watch or login page legitimately
+    /// has none of them — so the caller shows the page it measured.
+    func checkSelectorHealth() async -> [SelectorHealth] {
+        let hooks = NetflixPageTreatments.requiredHooks
+        guard let webView = webViewStorage,
+              isPageTreatmentsEnabled,
+              let payload = try? JSONEncoder().encode(hooks.map(\.selector)),
+              let list = String(data: payload, encoding: .utf8) else {
+            return hooks.map { SelectorHealth(hook: $0, matches: nil) }
+        }
+
+        let script = "window.__nvTreatments ? window.__nvTreatments.health(\(list)) : null"
+        let result = try? await webView.evaluateJavaScript(script, in: nil, in: .defaultClient)
+        guard let counts = result as? [String: Any] else {
+            return hooks.map { SelectorHealth(hook: $0, matches: nil) }
+        }
+        return hooks.map { SelectorHealth(hook: $0, matches: counts[$0.selector] as? Int) }
+    }
+
     /// Netflix is a single-page app: most route changes never touch
     /// `WKNavigationDelegate`. KVO on the web view itself is the only source
     /// of truth that also covers `history.pushState` routing.

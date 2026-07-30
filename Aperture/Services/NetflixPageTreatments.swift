@@ -35,11 +35,41 @@ import WebKit
 /// "navigation"]`, `carousel-row-section-N`, `standard-card` …) plus the few
 /// legacy names that survived (`.mainView`, `.member-footer`). Because every
 /// treatment fails open, a hook Netflix retires goes silently inert rather
-/// than breaking.
+/// than breaking — `requiredHooks` and Settings ▸ Web Compatibility exist to
+/// make that visible.
 enum NetflixPageTreatments {
     /// UserDefaults key for the kill switch. Registered `true` at session
     /// init; Settings exposes it as "Streamlined Web View".
-    static let defaultsKey = "web.pageTreatments"
+    nonisolated static let defaultsKey = "web.pageTreatments"
+
+    /// A DOM hook the treatments depend on, paired with what stops working
+    /// when Netflix stops rendering it.
+    struct Hook: Sendable, Identifiable {
+        let selector: String
+        let feature: String
+        var id: String { selector }
+    }
+
+    /// The single source of truth for every selector this file relies on.
+    /// `health()` counts these against the live page, because a treatment
+    /// that fails open is indistinguishable from one that never ran —
+    /// Netflix renamed its whole member UI once already and every feature
+    /// keyed to the old class names went quietly inert.
+    ///
+    /// Keep this list in step with the selectors used above; the test suite
+    /// asserts each one appears in the injected source.
+    nonisolated static let requiredHooks: [Hook] = [
+        Hook(selector: #"nav[data-uia="navigation"]"#, feature: "Hiding Netflix's own header"),
+        Hook(selector: #"nav[data-uia="navigation"] a[href]"#, feature: "Instant tab switching"),
+        Hook(selector: #"[data-uia^="carousel-row-section"]"#, feature: "No text selection while dragging a row"),
+        Hook(selector: #"[data-uia="carousel-scroller"]"#, feature: "No text selection while dragging a row"),
+        Hook(selector: #"[data-uia="carousel-left-button"]"#, feature: "Gaze highlight on the back arrow"),
+        Hook(selector: #"[data-uia="carousel-right-button"]"#, feature: "Gaze highlight on the forward arrow"),
+        Hook(selector: #"[data-uia="standard-card"]"#, feature: "Tile press feedback"),
+        Hook(selector: "#appMountPoint", feature: "Glass background"),
+        Hook(selector: ".mainView", feature: "Glass background and row scrim"),
+        Hook(selector: ".member-footer", feature: "Hiding the website footer")
+    ]
 
     static var userScript: WKUserScript {
         WKUserScript(
@@ -52,9 +82,9 @@ enum NetflixPageTreatments {
 
     /// Evaluated in `.defaultClient` when the toggle turns off. If the
     /// script never ran, `__nvTreatments` is undefined and this is a no-op.
-    static let disableSource = "window.__nvTreatments && window.__nvTreatments.disable(); undefined;"
+    nonisolated static let disableSource = "window.__nvTreatments && window.__nvTreatments.disable(); undefined;"
 
-    static let source: String = #"""
+    nonisolated static let source: String = #"""
     (function () {
         'use strict';
         try {
@@ -485,6 +515,22 @@ enum NetflixPageTreatments {
                         }
                         return false;
                     } catch (e) { return false; }
+                },
+                /* Counts how many elements each hook still matches on the */
+                /* live page. Treatments fail open, so a selector Netflix  */
+                /* renames goes silently inert — this is the only way to   */
+                /* notice before a user does. The list comes from Swift so */
+                /* there is exactly one place to keep it current.          */
+                health: function (selectors) {
+                    var out = {};
+                    try {
+                        for (var i = 0; i < selectors.length; i++) {
+                            var sel = selectors[i];
+                            try { out[sel] = document.querySelectorAll(sel).length; }
+                            catch (e) { out[sel] = -1; /* invalid selector */ }
+                        }
+                    } catch (e) { /* fail open */ }
+                    return out;
                 }
             };
 

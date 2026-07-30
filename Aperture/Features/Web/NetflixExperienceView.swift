@@ -337,6 +337,12 @@ private struct NetflixSettingsView: View {
                 }
 
                 Section("Troubleshooting") {
+                    NavigationLink {
+                        WebCompatibilityView()
+                    } label: {
+                        Label("Web Compatibility", systemImage: "stethoscope")
+                    }
+
                     Button("Reload Page", systemImage: "arrow.clockwise") {
                         session.reload()
                         dismiss()
@@ -375,6 +381,77 @@ private struct NetflixSettingsView: View {
                 Text("This signs you out and removes saved Netflix data from this app. Your Netflix account and other devices aren't affected.")
             }
         }
+    }
+}
+
+/// Reports whether the DOM hooks the page treatments depend on still match
+/// anything. Netflix can rename its member UI at any time, and because every
+/// treatment fails open, the app keeps working while its native touches
+/// quietly stop happening — this is how that becomes visible.
+private struct WebCompatibilityView: View {
+    @Environment(NetflixWebSession.self) private var session
+    @State private var results: [NetflixWebSession.SelectorHealth] = []
+    @State private var checkedPath = ""
+
+    private var missing: [NetflixWebSession.SelectorHealth] {
+        results.filter { $0.isHealthy == false }
+    }
+
+    var body: some View {
+        List {
+            Section {
+                ForEach(results) { result in
+                    LabeledContent {
+                        switch result.matches {
+                        case .none:
+                            Image(systemName: "questionmark.circle")
+                                .foregroundStyle(.secondary)
+                        case .some(let count) where count > 0:
+                            Label("\(count)", systemImage: "checkmark.circle.fill")
+                                .foregroundStyle(.green)
+                        default:
+                            Label("0", systemImage: "exclamationmark.triangle.fill")
+                                .foregroundStyle(.orange)
+                        }
+                    } label: {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(result.hook.feature)
+                            Text(result.hook.selector)
+                                .font(.caption.monospaced())
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                }
+            } header: {
+                Text(headerText)
+            } footer: {
+                Text(footerText)
+            }
+        }
+        .navigationTitle("Web Compatibility")
+        .task { await check() }
+        .toolbar {
+            Button("Check Again", systemImage: "arrow.clockwise") {
+                Task { await check() }
+            }
+        }
+    }
+
+    private var headerText: String {
+        checkedPath.isEmpty ? "Checking…" : "Measured on \(checkedPath)"
+    }
+
+    private var footerText: String {
+        guard results.isEmpty == false else { return "" }
+        if missing.isEmpty {
+            return "Every hook the app relies on is still present. Run this on a browse page — a watch or sign-in page legitimately has none of them."
+        }
+        return "\(missing.count) of \(results.count) hooks matched nothing. If you ran this on a browse page, Netflix has changed its markup and those features are silently inactive until the selectors are updated."
+    }
+
+    private func check() async {
+        checkedPath = session.currentURL?.path ?? ""
+        results = await session.checkSelectorHealth()
     }
 }
 
