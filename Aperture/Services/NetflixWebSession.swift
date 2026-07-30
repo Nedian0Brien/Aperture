@@ -30,11 +30,14 @@ final class NetflixWebSession: NSObject {
     private(set) var isPageTreatmentsEnabled = true
     private(set) var isNativeVideoPlayerEnabled = true
     private(set) var isRowScrollingEnabled = false
+    private(set) var isNativeRowsEnabled = true
+    /// The catalogue the native browse UI draws. Empty until the first read
+    /// lands; the web view shows through until then and if it never does.
+    private(set) var catalogue: NetflixCatalogReader.Catalogue?
+    private(set) var isCatalogueLoading = false
+    @ObservationIgnored private var didScheduleCatalogueRead = false
     /// Set when the page asks the app to present a title; drives the sheet.
     var presentedTitleID: String?
-#if DEBUG
-    @ObservationIgnored private var didHarvestCatalog = false
-#endif
     private var didRequestStart = false
     private var didStart = false
     private var consecutiveProcessTerminations = 0
@@ -64,7 +67,8 @@ final class NetflixWebSession: NSObject {
             // Netflix's page index, and its click handling reads that index —
             // so a tap opened whatever sat in the same slot on the page
             // Netflix still believed it was showing. See the type.
-            NetflixRowScrolling.defaultsKey: false
+            NetflixRowScrolling.defaultsKey: false,
+            NetflixCatalogReader.defaultsKey: true
         ])
         // Row scrolling shipped switched on for a while before the page-index
         // desync came to light. A stored preference survives a change of
@@ -78,6 +82,7 @@ final class NetflixWebSession: NSObject {
         isPageTreatmentsEnabled = defaults.bool(forKey: NetflixPageTreatments.defaultsKey)
         isNativeVideoPlayerEnabled = defaults.bool(forKey: NativeVideoHandoff.defaultsKey)
         isRowScrollingEnabled = defaults.bool(forKey: NetflixRowScrolling.defaultsKey)
+        isNativeRowsEnabled = defaults.bool(forKey: NetflixCatalogReader.defaultsKey)
     }
 
     /// Creates the single long-lived web view at SwiftUI's UIKit creation
@@ -325,53 +330,124 @@ final class NetflixWebSession: NSObject {
     /// `Documents/apharvest.json`. The viability probe for native rows — see
     /// `NetflixCatalogHarvest`.
     func dumpCatalog() async -> NetflixCatalogHarvest.Summary? {
-        // Reports on the same stderr channel NetflixDiagnostics uses, which
-        // `devicectl … --console` does pick up. A silent probe is worse than
-        // no probe: the first version returned nil down three separate paths
-        // and left nothing behind to say which one it took.
-        func log(_ s: String) { fputs("[apHarvest] " + s + "\n", stderr) }
-
-        guard let webView = webViewStorage else {
-            log("no web view")
-            return nil
-        }
-        log("running on \(webView.url?.path ?? "?")")
-
-        let json: String
-        do {
-            let result = try await webView.callAsyncJavaScript(
-                NetflixCatalogHarvest.source,
-                arguments: [:],
-                in: nil,
-                contentWorld: .defaultClient
-            )
-            guard let string = result as? String else {
-                log("returned \(type(of: result)) not String: \(String(describing: result).prefix(200))")
-                return nil
-            }
-            json = string
-        } catch {
-            log("threw: \(error)")
-            return nil
-        }
+        guard let catalogue = await readCatalogue() else { return nil }
 
         let url = FileManager.default
             .urls(for: .documentDirectory, in: .userDomainMask)
             .first?
             .appendingPathComponent(NetflixCatalogHarvest.fileName)
-        guard let url else {
-            log("no Documents directory")
-            return nil
+        if let url,
+           let data = try? JSONEncoder().encode(catalogue) {
+            try? data.write(to: url, options: .atomic)
+            catalogLog("dumped \(catalogue.rows.count) rows to \(url.lastPathComponent)")
         }
-        do {
-            try json.write(to: url, atomically: true, encoding: .utf8)
-            log("wrote \(json.count) bytes to \(url.lastPathComponent)")
-        } catch {
-            log("write failed: \(error)")
-        }
-        return NetflixCatalogHarvest.summarize(json: json, fileURL: url)
+        return NetflixCatalogHarvest.summarize(catalogue, fileURL: url)
     }
 #endif
+
+    /// Reports on the same stderr channel `NetflixDiagnostics` uses, which
+    /// `devicectl … --console` does pick up. A silent reader is worse than no
+    /// reader: an earlier version returned nil down three separate paths and
+    /// left nothing behind to say which one it took.
+    private func catalogLog(_ message: String) {
+#if DEBUG
+        fputs("[apCatalog] " + message + "\n", stderr)
+#endif
+    }
+
+    /// Runs the reader against the page on screen. Sweeps vertically to force
+    /// Netflix's lazy rows to render, so this takes a few seconds — the caller
+    /// should treat it as a load, not a lookup.
+    func readCatalogue() async -> NetflixCatalogReader.Catalogue? {
+        guard let webView = webViewStorage else {
+            catalogLog("no web view")
+            return nil
+        }
+
+        let result: Any
+        do {
+            result = try await webView.callAsyncJavaScript(
+                NetflixCatalogReader.source,
+                arguments: [:],
+                in: nil,
+                contentWorld: .defaultClient
+            )
+        } catch {
+            catalogLog("threw: \(error)")
+            return nil
+        }
+        guard let json = result as? String else {
+            catalogLog("returned \(type(of: result)), not a String")
+            return nil
+        }
+        guard let catalogue = NetflixCatalogReader.decode(json: json) else {
+            catalogLog("could not decode \(json.count) bytes")
+            return nil
+        }
+        catalogLog("read \(catalogue.rows.count) rows, \(catalogue.rows.reduce(0) { $0 + $1.tiles.count }) tiles from \(catalogue.path)")
+        return catalogue
+    }
+
+    /// Loads the catalogue into `catalogue` for the native browse UI. Failing
+    /// leaves the previous value alone: a transient miss should not blank a
+    /// list the viewer is already looking at.
+    ///
+    /// Retries, because the first read routinely lands before Netflix has
+    /// rendered anything — measured returning zero rows three times before
+    /// the page produced fifteen.
+    func refreshCatalogue() async {
+        guard isNativeRowsEnabled, isCatalogueLoading == false else { return }
+        isCatalogueLoading = true
+        defer { isCatalogueLoading = false }
+
+        for attempt in 1...3 {
+            if let read = await readCatalogue(), read.isUsable {
+                catalogue = read
+#if DEBUG
+                if let url = await NetflixCatalogSnapshot.capture(read, session: self) {
+                    catalogLog("snapshot written to \(url.lastPathComponent)")
+                }
+                await checkArtworkReachable(read)
+#endif
+                return
+            }
+            catalogLog("attempt \(attempt) found nothing usable")
+            guard attempt < 3 else { break }
+            try? await Task.sleep(for: .seconds(2))
+        }
+    }
+
+#if DEBUG
+    /// Fetches one tile's artwork the way `AsyncImage` will — `URLSession`,
+    /// no cookies attached by us — because the snapshot cannot show whether
+    /// artwork loads and a wall of grey placeholders would look identical
+    /// either way.
+    private func checkArtworkReachable(_ catalogue: NetflixCatalogReader.Catalogue) async {
+        guard let url = catalogue.rows.first?.tiles.first?.artwork else {
+            catalogLog("artwork check: no URL to try")
+            return
+        }
+        do {
+            let (data, response) = try await URLSession.shared.data(from: url)
+            let code = (response as? HTTPURLResponse)?.statusCode ?? -1
+            catalogLog("artwork check: HTTP \(code), \(data.count) bytes from \(url.host() ?? "?")")
+        } catch {
+            catalogLog("artwork check failed: \(error)")
+        }
+    }
+#endif
+
+    func setNativeRowsEnabled(_ enabled: Bool) {
+        guard enabled != isNativeRowsEnabled else { return }
+        isNativeRowsEnabled = enabled
+        defaults.set(enabled, forKey: NetflixCatalogReader.defaultsKey)
+        if enabled {
+            // Turning it back on should re-read rather than show whatever was
+            // on screen when it was turned off.
+            didScheduleCatalogueRead = true
+            Task { await refreshCatalogue() }
+        }
+    }
 
     func setRowScrollingEnabled(_ enabled: Bool) {
         guard enabled != isRowScrollingEnabled else { return }
@@ -411,9 +487,24 @@ final class NetflixWebSession: NSObject {
         if isLoading == false {
             persistCurrentURLIfSafe()
         }
-#if DEBUG
-        scheduleCatalogHarvestIfNeeded()
-#endif
+        scheduleCatalogueReadIfNeeded()
+    }
+
+    /// Reads the catalogue the first time a browse route settles.
+    ///
+    /// Hung off the KVO path rather than `didFinish`: Netflix is a single-page
+    /// app, so most route changes never reach `WKNavigationDelegate`, and an
+    /// earlier version of this never fired for exactly that reason — the
+    /// warning was already written a few lines above when it happened.
+    private func scheduleCatalogueReadIfNeeded() {
+        // Latched synchronously, before the Task exists. KVO fires several
+        // times while a route settles, and gating on the async flags let
+        // seven reads run at once the first time this shipped.
+        guard isNativeRowsEnabled, didScheduleCatalogueRead == false else { return }
+        let path = webViewStorage?.url?.path ?? ""
+        guard path == "/browse" || path.hasPrefix("/browse/") else { return }
+        didScheduleCatalogueRead = true
+        Task { await refreshCatalogue() }
     }
 
     var isWatching: Bool {
@@ -657,30 +748,6 @@ final class NetflixWebSession: NSObject {
         consecutiveProcessTerminations = 0
         webViewStateChanged()
     }
-
-#if DEBUG
-    /// Runs the native-row probe once per launch, the first time a browse
-    /// route settles. Driving it from the device's own Settings means
-    /// gaze-and-pinch, which nothing automated can do — this way installing
-    /// the build is enough to get a survey back out of the container.
-    ///
-    /// Hung off the KVO path rather than `didFinish`: Netflix is a single-page
-    /// app, so most route changes never reach `WKNavigationDelegate`, and the
-    /// first attempt at this never fired for exactly that reason.
-    private func scheduleCatalogHarvestIfNeeded() {
-        guard didHarvestCatalog == false else { return }
-        let path = webViewStorage?.url?.path ?? ""
-        guard path == "/browse" || path.hasPrefix("/browse/") else { return }
-        didHarvestCatalog = true
-        fputs("[apHarvest] armed on \(path)\n", stderr)
-        Task {
-            // Rows hydrate well after the URL settles; a survey taken too
-            // early reports placeholders and undersells what the page holds.
-            try? await Task.sleep(for: .seconds(6))
-            _ = await dumpCatalog()
-        }
-    }
-#endif
 
     private func navigationFailed(_ error: Error) {
         // Reset loading state even for suppressed errors — a cancelled

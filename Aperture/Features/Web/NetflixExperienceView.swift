@@ -226,6 +226,25 @@ private struct NetflixWebContentView: View {
             && session.navigationFailure == nil
     }
 
+    /// The catalogue to draw over this tab, or nil to let the web view show.
+    ///
+    /// Fails open in every direction: the switch off, a browse route the
+    /// reader has not run on, a read that came back empty, playback, the
+    /// signed-out surfaces — any of them and the page is what the viewer
+    /// gets, exactly as before this existed.
+    private var nativeCatalogue: NetflixCatalogReader.Catalogue? {
+        guard session.isNativeRowsEnabled,
+              tab == selectedTab,
+              session.isWatching == false,
+              session.isShowingWelcome == false,
+              session.isShowingLaunchSurface == false,
+              session.navigationFailure == nil,
+              isSearchTabIdle == false,
+              let catalogue = session.catalogue,
+              catalogue.isUsable else { return nil }
+        return catalogue
+    }
+
     var body: some View {
         ZStack {
             // Nothing opaque behind the page: the window's own visionOS
@@ -234,6 +253,19 @@ private struct NetflixWebContentView: View {
             Color.clear
 
             PersistentNetflixWebView(session: session, isActive: tab == selectedTab)
+
+            // The native rows sit *over* the web view rather than replacing
+            // it: the page has to stay laid out at full size to keep
+            // hydrating rows and to remain the thing that plays. Its own
+            // material hides it, and the vertical sweep the reader drives
+            // happens behind this where nobody sees it.
+            if let catalogue = nativeCatalogue {
+                ZStack {
+                    Rectangle().fill(.regularMaterial)
+                    NativeCatalogView(catalogue: catalogue)
+                }
+                .transition(.opacity.animation(.easeInOut(duration: 0.3)))
+            }
 
             if session.isLoading, session.hasCommittedContent {
                 VStack {
@@ -354,6 +386,19 @@ private struct NetflixSettingsView: View {
                     )
                 } footer: {
                     Text("Hides Netflix's duplicate website menu and other browser leftovers on browse pages. Turn off if a page ever looks wrong.")
+                }
+
+                Section {
+                    Toggle(
+                        "Native Rows",
+                        systemImage: "rectangle.grid.3x2",
+                        isOn: Binding(
+                            get: { session.isNativeRowsEnabled },
+                            set: { session.setNativeRowsEnabled($0) }
+                        )
+                    )
+                } footer: {
+                    Text("Draws the catalogue itself instead of showing Netflix's carousel, so rows scroll properly and a tap opens what you were looking at. Netflix's page still runs behind it and still plays. Turn this off to browse the website directly.")
                 }
 
                 Section {
@@ -525,7 +570,6 @@ private struct CatalogHarvestView: View {
                 Section {
                     LabeledContent("Rows", value: "\(summary.rows)")
                     LabeledContent("Tiles", value: "\(summary.tiles)")
-                    LabeledContent("With a jbv id", value: "\(summary.withID)")
                     LabeledContent("With artwork", value: "\(summary.withArtwork)")
                     LabeledContent("With a title string", value: "\(summary.withName)")
                     LabeledContent("Rows with a title", value: "\(summary.titledRows)")
