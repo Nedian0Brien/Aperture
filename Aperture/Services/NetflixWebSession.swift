@@ -24,6 +24,12 @@ final class NetflixWebSession: NSObject {
     @ObservationIgnored private lazy var playerBridge = NetflixPlayerBridge { [weak self] phase in
         self?.handlePlayerPhase(phase)
     }
+    @ObservationIgnored private lazy var inlinePlayerBridge = NetflixInlinePlayerBridge { [weak self] state in
+        self?.playerState = state
+    }
+    /// What the page says about playback, for the app's own transport.
+    private(set) var playerState = NetflixInlinePlayer.State()
+    private(set) var isAppPlayerControlsEnabled = true
     /// True once the handoff has finished one way or the other — the system
     /// player took over, or the viewer left it. The app covers the web view
     /// until then, so Netflix's own player is never what they see first.
@@ -90,7 +96,8 @@ final class NetflixWebSession: NSObject {
             // so a tap opened whatever sat in the same slot on the page
             // Netflix still believed it was showing. See the type.
             NetflixRowScrolling.defaultsKey: false,
-            NetflixCatalogReader.defaultsKey: true
+            NetflixCatalogReader.defaultsKey: true,
+            NetflixInlinePlayer.defaultsKey: true
         ])
         // Row scrolling shipped switched on for a while before the page-index
         // desync came to light. A stored preference survives a change of
@@ -105,6 +112,7 @@ final class NetflixWebSession: NSObject {
         isNativeVideoPlayerEnabled = defaults.bool(forKey: NativeVideoHandoff.defaultsKey)
         isRowScrollingEnabled = defaults.bool(forKey: NetflixRowScrolling.defaultsKey)
         isNativeRowsEnabled = defaults.bool(forKey: NetflixCatalogReader.defaultsKey)
+        isAppPlayerControlsEnabled = defaults.bool(forKey: NetflixInlinePlayer.defaultsKey)
     }
 
     /// Creates the single long-lived web view at SwiftUI's UIKit creation
@@ -156,6 +164,11 @@ final class NetflixWebSession: NSObject {
             playerBridge,
             contentWorld: .defaultClient,
             name: NetflixPlayerMetadata.channel
+        )
+        configuration.userContentController.add(
+            inlinePlayerBridge,
+            contentWorld: .defaultClient,
+            name: NetflixInlinePlayer.channel
         )
         addUserScripts(to: configuration.userContentController)
 
@@ -221,7 +234,11 @@ final class NetflixWebSession: NSObject {
         if isPageTreatmentsEnabled {
             controller.addUserScript(NetflixPageTreatments.userScript)
         }
-        if isNativeVideoPlayerEnabled {
+        // The two are alternatives, not layers: one hands the video to the
+        // system player, the other keeps it in the page for the app to drive.
+        if isAppPlayerControlsEnabled {
+            controller.addUserScript(NetflixInlinePlayer.userScript)
+        } else if isNativeVideoPlayerEnabled {
             controller.addUserScript(NativeVideoHandoff.userScript)
             // Only worth injecting alongside the handoff: it exists to give
             // the system player the title and captions the handoff loses.
@@ -541,13 +558,37 @@ final class NetflixWebSession: NSObject {
 
     private func handlePlayerPhase(_ phase: NetflixPlayerBridge.Phase) {
         switch phase {
-        case .fullscreen, .left:
+        case .fullscreen:
+            isHandoffResolved = true
+#if DEBUG
+            scheduleSeekProbe()
+#endif
+        case .left:
             // Either way the handoff is over and the cover has done its job.
             isHandoffResolved = true
         case .report(let detail):
             catalogLog("player: \(detail)")
         }
     }
+
+#if DEBUG
+    /// Runs the seek probe a little after the system player takes over, so
+    /// the answer arrives from a real playing title on the real device.
+    /// Five seconds is small enough not to spoil what is being watched.
+    private func scheduleSeekProbe() {
+        Task {
+            try? await Task.sleep(for: .seconds(12))
+            guard let webView = webViewStorage, isWatching else { return }
+            let result = try? await webView.callAsyncJavaScript(
+                NetflixPlayerMetadata.seekProbeSource,
+                arguments: [:],
+                in: nil,
+                contentWorld: .defaultClient
+            )
+            catalogLog("player: \((result as? String) ?? "seek probe returned nothing")")
+        }
+    }
+#endif
 
     /// Presses play in the modal the sheet is showing. Netflix navigates to
     /// `/watch/<id>` itself from there, which the app already handles.
@@ -671,6 +712,36 @@ final class NetflixWebSession: NSObject {
             didScheduleCatalogueRead = true
             Task { await refreshCatalogue() }
         }
+    }
+
+    // MARK: - The app's own transport
+
+    func seekPlayer(to seconds: Double) {
+        evaluateInPage(NetflixInlinePlayer.seekSource(to: seconds))
+    }
+
+    func nudgePlayer(by seconds: Double) {
+        evaluateInPage(NetflixInlinePlayer.nudgeSource(by: seconds))
+    }
+
+    func togglePlayPause() {
+        evaluateInPage(NetflixInlinePlayer.togglePlaySource)
+    }
+
+    private func evaluateInPage(_ source: String) {
+        guard let webView = webViewStorage else { return }
+        webView.evaluateJavaScript(source, in: nil, in: .defaultClient, completionHandler: nil)
+    }
+
+    func setAppPlayerControlsEnabled(_ enabled: Bool) {
+        guard enabled != isAppPlayerControlsEnabled else { return }
+        setInjection(
+            enabled: enabled,
+            defaultsKey: NetflixInlinePlayer.defaultsKey,
+            enableSource: NetflixInlinePlayer.source,
+            disableSource: NetflixInlinePlayer.disableSource,
+            store: { isAppPlayerControlsEnabled = $0 }
+        )
     }
 
     func setRowScrollingEnabled(_ enabled: Bool) {

@@ -58,6 +58,17 @@ struct NetflixExperienceView: View {
         ) {
             searchField
         }
+        // The app's own transport, for playback the system player would not
+        // let you scrub. An ornament rather than an overlay: the video keeps
+        // the whole window, and Netflix's subtitles and Skip Intro stay where
+        // they are.
+        .ornament(
+            visibility: showsPlayerControls ? .visible : .hidden,
+            attachmentAnchor: .scene(.bottom),
+            contentAlignment: .top
+        ) {
+            NativePlayerControlsView()
+        }
         .task {
             session.start()
         }
@@ -170,6 +181,10 @@ struct NetflixExperienceView: View {
 
     private var showsSearchField: Bool {
         selectedTab == .search && hidesChrome == false
+    }
+
+    private var showsPlayerControls: Bool {
+        session.isAppPlayerControlsEnabled && session.isWatching
     }
 
     private var searchField: some View {
@@ -487,6 +502,19 @@ private struct NetflixSettingsView: View {
                     )
                 } footer: {
                     Text("Netflix's rows step one screen at a time for a mouse. This rebuilds them as real scroll views, which also stops a tap on a tile from paging the row. Netflix keeps about fourteen titles in a row at once, so the arrows still fetch the next batch.")
+                }
+
+                Section {
+                    Toggle(
+                        "App Playback Controls",
+                        systemImage: "slider.horizontal.below.rectangle",
+                        isOn: Binding(
+                            get: { session.isAppPlayerControlsEnabled },
+                            set: { session.setAppPlayerControlsEnabled($0) }
+                        )
+                    )
+                } footer: {
+                    Text("Plays in the window with the app's own controls, so scrubbing and skipping work — the system player won't let you seek Netflix's stream. Subtitles, Skip Intro and Next Episode stay too. Turn this off to use the system player instead, which can dock into an Environment.")
                 }
 
                 Section {

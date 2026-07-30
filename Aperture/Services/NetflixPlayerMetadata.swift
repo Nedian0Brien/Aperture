@@ -46,6 +46,47 @@ enum NetflixPlayerMetadata {
     nonisolated static let disableSource =
         "window.__apPlayerInfo && window.__apPlayerInfo.disable(); undefined;"
 
+#if DEBUG
+    /// Asks the page whether the app can seek Netflix's video by writing
+    /// `currentTime`, which is the whole question behind app-drawn transport
+    /// controls.
+    ///
+    /// In a desktop browser this tore the video element down every time, three
+    /// attempts out of three — but that browser had an automation channel
+    /// attached, and Netflix reacts to tampering. The app's web view is a
+    /// different proposition, so the answer has to come from the device
+    /// rather than from there.
+    nonisolated static let seekProbeSource: String = #"""
+    return (async function () {
+        'use strict';
+        function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
+        function pick() {
+            var best = null, area = -1;
+            var all = document.getElementsByTagName('video');
+            for (var i = 0; i < all.length; i++) {
+                var a = (all[i].videoWidth || 0) * (all[i].videoHeight || 0);
+                if (a > area) { best = all[i]; area = a; }
+            }
+            return best;
+        }
+        try {
+            var v = pick();
+            if (!v || !isFinite(v.duration)) { return 'seek probe: no playable video'; }
+            var before = v.currentTime;
+            var target = Math.min(v.duration - 30, before + 5);
+            v.currentTime = target;
+            await sleep(3000);
+            var now = pick();
+            return 'seek probe: from=' + Math.round(before) +
+                ' target=' + Math.round(target) +
+                ' landed=' + (now ? Math.round(now.currentTime) : 'gone') +
+                ' sameElement=' + (now === v ? 1 : 0) +
+                ' videos=' + document.getElementsByTagName('video').length;
+        } catch (e) { return 'seek probe threw: ' + e; }
+    })();
+    """#
+#endif
+
     /// Pushes what the app knows about the title it just started. Netflix's
     /// own overlay is a fallback for playback the app did not initiate —
     /// next-episode, or the billboard's play button.
