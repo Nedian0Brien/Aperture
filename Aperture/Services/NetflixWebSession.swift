@@ -85,10 +85,15 @@ final class NetflixWebSession: NSObject {
 
         webView.navigationDelegate = self
         webView.uiDelegate = self
+        // Every layer that could paint an opaque page backdrop goes clear so
+        // the window's own visionOS glass is what shows through Netflix's
+        // page. The page still paints black until the treatments make its
+        // own backgrounds transparent — these four only stop WebKit from
+        // covering the glass before the page's CSS gets a say.
         webView.isOpaque = false
-        webView.backgroundColor = .black
-        webView.underPageBackgroundColor = .black
-        webView.scrollView.backgroundColor = .black
+        webView.backgroundColor = .clear
+        webView.underPageBackgroundColor = .clear
+        webView.scrollView.backgroundColor = .clear
 #if targetEnvironment(simulator)
         // The Simulator's delayed-touch recognizer can abort in UIKit before
         // a webpage receives an ordinary click. On device the default delay

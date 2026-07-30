@@ -145,6 +145,31 @@ enum NetflixPageTreatments {
                 ':root[data-nv-route] [data-uia="progress-card"]:active',
                 '  { transform: scale(0.97); }',
 
+                /* Glass: Netflix paints flat black on several stacked      */
+                /* layers, and the topmost opaque one wins — so every one   */
+                /* of them has to go transparent before the window's own    */
+                /* visionOS material can show through. Any selector that    */
+                /* misses just leaves that layer black, never broken.       */
+                /* Only html and body actually paint the page backdrop;      */
+                /* the mount and view wrappers are already transparent. The  */
+                /* two extra selectors are belt-and-braces for a redesign     */
+                /* that moves the fill down a level — going broader than     */
+                /* this would strip surfaces modals and the title jawbone    */
+                /* need to stay readable.                                    */
+                ':root[data-nv-route], :root[data-nv-route] body,',
+                ':root[data-nv-route] #appMountPoint, :root[data-nv-route] .mainView',
+                '  { background-color: transparent !important; }',
+
+                /* Netflix's type is white and its rows carry no surface of */
+                /* their own, so raw glass in a bright Environment leaves   */
+                /* titles unreadable. A scrim under the rows restores the   */
+                /* contrast the black page used to provide, while the edges */
+                /* and gaps stay glass.                                     */
+                /* Painted on .mainView, so it sits behind the rows without */
+                /* darkening the billboard artwork stacked on top of it.    */
+                ':root[data-nv-route] .mainView',
+                '  { background-image: linear-gradient(rgba(0, 0, 0, 0.5), rgba(0, 0, 0, 0.35)) !important; }',
+
                 /* Browser tells: web scrollbars on inner scrollers, blue   */
                 /* selection, light form controls, drag-select while        */
                 /* swiping a carousel, long-pinch callouts.                 */

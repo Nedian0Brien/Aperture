@@ -208,7 +208,10 @@ private struct NetflixWebContentView: View {
 
     var body: some View {
         ZStack {
-            Color.black
+            // Nothing opaque behind the page: the window's own visionOS
+            // glass is the app's background. Color.clear still sizes the
+            // stack to the full window the way an opaque fill did.
+            Color.clear
 
             PersistentNetflixWebView(session: session, isActive: tab == selectedTab)
 
@@ -273,7 +276,10 @@ private struct NetflixWebContentView: View {
 private struct NetflixSearchIdleView: View {
     var body: some View {
         ZStack {
-            Color.black
+            // These surfaces sit on top of a live page, so they still need
+            // to hide it — a material does that without reintroducing the
+            // flat black the glass background exists to remove.
+            Rectangle().fill(.regularMaterial)
             ContentUnavailableView(
                 "Search Netflix",
                 systemImage: "magnifyingglass",
@@ -288,7 +294,7 @@ private struct NetflixWelcomeView: View {
 
     var body: some View {
         ZStack {
-            Color.black
+            Rectangle().fill(.regularMaterial)
             VStack(spacing: 28) {
                 BrandMarkView()
                     .accessibilityHidden(true)
@@ -393,7 +399,7 @@ private struct SimulatorPlaybackNoticeView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(.black.opacity(0.94))
+        .background(.regularMaterial)
     }
 }
 #endif
@@ -403,8 +409,11 @@ private struct NetflixWebLaunchView: View {
 
     var body: some View {
         ZStack {
+            // The launch surface shows before anything has committed, so
+            // there is no page to hide — the glass stays visible and this
+            // is only a brand-tinted glow on top of it.
             RadialGradient(
-                colors: [Color(red: 0.15, green: 0.02, blue: 0.04), .black],
+                colors: [DesignTokens.accent.opacity(0.18), .clear],
                 center: .center,
                 startRadius: 0,
                 endRadius: 460
@@ -446,6 +455,6 @@ private struct NetflixWebFailureView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(.black.opacity(0.94))
+        .background(.regularMaterial)
     }
 }
