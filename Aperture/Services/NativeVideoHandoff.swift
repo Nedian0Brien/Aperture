@@ -13,7 +13,18 @@ import WebKit
 /// fullscreen isolates the video element, so every HTML overlay Netflix
 /// draws on top of it disappears. Netflix renders subtitles, "Skip Intro"
 /// and "Next Episode" as HTML, not as in-band tracks, so none of them
-/// survive the handoff. Users who need subtitles turn this off.
+/// survive the handoff. `NetflixPlayerMetadata` puts the subtitles back by
+/// mirroring them into a real `TextTrack`; Skip Intro and Next Episode stay
+/// lost.
+///
+/// **Seeking is lost too, and cannot be recovered here.** Measured at
+/// handover: the element reports a finite duration and its whole range as
+/// seekable, and still the system player's scrubber and skip buttons are
+/// inert — because the media is Media Source Extensions (`mse=1`), which
+/// WebKit's native fullscreen does not give an interactive timeline. Nothing
+/// the page does changes that, and the app cannot offer controls of its own
+/// while the system player owns the window. Anyone who needs to scrub turns
+/// this switch off and gets Netflix's own controls back.
 ///
 /// Like every other injection in this app, it fails open: a miss leaves the
 /// stock web player exactly as it was.
@@ -67,12 +78,15 @@ enum NativeVideoHandoff {
                 return best;
             }
 
-            /* AVKit builds its transport from what the element can say about
-               its timeline at the moment it takes over. Handing it a video
-               that does not yet know its duration, or reports no seekable
-               range, gets a player with a dead scrubber and dead skip
-               buttons — which is what entering as early as possible bought.
-               Waiting for both costs a moment, and the cover hides it. */
+            /* Waiting for a described timeline before handing over.
+               Measured at handover on device: `dur=4121 seekable=[0-4121]
+               ready=4` — so the element is fully seekable and the system
+               player's dead scrubber is NOT about the timeline being unknown.
+               The same reading says `mse=1`: this is Media Source Extensions,
+               and WebKit's native fullscreen does not give MSE-backed media
+               an interactive timeline. That is not fixable from the page.
+               The gate stays because handing over a video that cannot yet
+               describe itself is wrong regardless. */
             function hasTimeline() {
                 try {
                     if (!isFinite(video.duration) || video.duration <= 0) { return false; }
@@ -96,12 +110,37 @@ enum NativeVideoHandoff {
 
             /* The app puts its own cover over the web view while this works,
                and needs to know when to take it away. */
-            function report(phase) {
+            function report(phase, detail) {
                 try {
                     var h = window.webkit && window.webkit.messageHandlers
                         && window.webkit.messageHandlers.apPlayer;
-                    if (h) { h.postMessage({ phase: phase }); }
+                    if (h) { h.postMessage({ phase: phase, detail: detail || '' }); }
                 } catch (e) { /* fail open */ }
+            }
+
+            /* What AVKit is actually handed. Two rounds of reasoning about
+               why its scrubber is dead have been wrong, so this reports the
+               element's own account of itself at the moment of handover
+               instead of guessing again. */
+            function describeVideo() {
+                try {
+                    var ranges = [];
+                    for (var i = 0; i < video.seekable.length; i++) {
+                        ranges.push(Math.round(video.seekable.start(i)) + '-' +
+                                    Math.round(video.seekable.end(i)));
+                    }
+                    var src = video.currentSrc || video.src || '';
+                    return 'dur=' + (isFinite(video.duration) ? Math.round(video.duration) : String(video.duration)) +
+                        ' seekable=[' + ranges.join(',') + ']' +
+                        ' ready=' + video.readyState +
+                        ' net=' + video.networkState +
+                        /* blob: means Media Source Extensions, which is the
+                           likeliest reason a native scrubber refuses. */
+                        ' mse=' + (src.indexOf('blob:') === 0 ? 1 : 0) +
+                        ' dims=' + video.videoWidth + 'x' + video.videoHeight +
+                        ' tracks=' + video.textTracks.length +
+                        ' loop=' + (video.loop ? 1 : 0);
+                } catch (e) { return 'describe failed: ' + e; }
             }
 
             /* WebKit can refuse a scripted fullscreen outside a user
@@ -186,6 +225,7 @@ enum NativeVideoHandoff {
                 disarmGesture();
                 uncover();
                 report('fullscreen');
+                report('report', 'at handover ' + describeVideo());
             }
 
             function onEnd() {

@@ -282,7 +282,7 @@ private struct NetflixWebContentView: View {
     private var isWaitingForSystemPlayer: Bool {
         session.isNativeVideoPlayerEnabled
             && session.isWatching
-            && session.isSystemPlayerUp == false
+            && session.isHandoffResolved == false
     }
 
     private var isWaitingForCatalogue: Bool {
@@ -499,7 +499,7 @@ private struct NetflixSettingsView: View {
                         )
                     )
                 } footer: {
-                    Text("Plays titles in the visionOS system player, so playback can dock into an Environment. Netflix draws subtitles, Skip Intro and Next Episode as part of its web page, and those don't appear in the system player — turn this off to get them back.")
+                    Text("Plays titles in the visionOS system player, so playback can dock into an Environment. Subtitles are carried across, but scrubbing and skipping don't work in it — Netflix streams in a form the system player won't let you seek. Skip Intro and Next Episode are part of Netflix's web page and don't appear either. Turn this off for Netflix's own controls.")
                 }
 
                 Section("Troubleshooting") {

@@ -80,6 +80,7 @@ enum NetflixPlayerMetadata {
             var activeCue = null;
             var observer = null;
             var lastText = '';
+            var reported = 0;
             var supplied = null;   /* what the app told us */
             var captured = null;   /* what the page showed at the start */
             var lastPath = null;
@@ -243,6 +244,28 @@ enum NetflixPlayerMetadata {
                     } catch (e) { /* older cue implementations ignore these */ }
                     t.addCue(cue);
                     activeCue = cue;
+                    /* Two attempts at the squashed captions have missed, so
+                       report what a cue actually carries rather than reason
+                       about it a third time. Only the first few, or this
+                       would be a line per subtitle for the whole film. */
+                    if (reported < 3) {
+                        reported++;
+                        try {
+                            var h = window.webkit && window.webkit.messageHandlers
+                                && window.webkit.messageHandlers.apPlayer;
+                            if (h) {
+                                h.postMessage({ phase: 'report', detail:
+                                    'cue lines=' + text.split('\n').length +
+                                    ' chars=' + text.length +
+                                    ' mode=' + t.mode +
+                                    ' kind=' + t.kind +
+                                    ' cues=' + (t.cues ? t.cues.length : -1) +
+                                    ' snap=' + cue.snapToLines +
+                                    ' line=' + cue.line + ' size=' + cue.size +
+                                    ' text=' + JSON.stringify(text.slice(0, 60)) });
+                            }
+                        } catch (e) {}
+                    }
 
                     for (var i = t.cues.length - 1; i >= 0; i--) {
                         if (t.cues[i].endTime < now - 15) { t.removeCue(t.cues[i]); }
@@ -302,6 +325,14 @@ enum NetflixPlayerMetadata {
                         try { video.addEventListener('seeking', onSeeking); } catch (e) {}
                         wireTransport(video);
                         applyMetadata();
+                        /* The track has to exist before AVKit takes the video
+                           over. Creating it lazily, on the first subtitle,
+                           meant the handover happened with `tracks=0` — the
+                           element gained a caption track only after the
+                           system player had already been built around it, and
+                           the captions came out mangled. Measured at handover
+                           on device; this is what that reading was for. */
+                        ensureTrack(video);
                     }
 
                     observeSubtitles();
@@ -352,11 +383,22 @@ enum NetflixPlayerMetadata {
 /// started.
 @MainActor
 final class NetflixPlayerBridge: NSObject, WKScriptMessageHandler {
-    enum Phase: String, Sendable {
+    enum Phase: Sendable {
         /// The system player took over; the cover can come down.
         case fullscreen
         /// The viewer left it. The page is what they are looking at again.
         case left
+        /// A line of DEBUG instrumentation about what AVKit was handed.
+        case report(String)
+
+        init?(raw: String, detail: String?) {
+            switch raw {
+            case "fullscreen": self = .fullscreen
+            case "left": self = .left
+            case "report": self = .report(detail ?? "")
+            default: return nil
+            }
+        }
     }
 
     private let onPhase: (Phase) -> Void
@@ -372,7 +414,7 @@ final class NetflixPlayerBridge: NSObject, WKScriptMessageHandler {
     ) {
         guard let payload = message.body as? [String: Any],
               let raw = payload["phase"] as? String,
-              let phase = Phase(rawValue: raw) else { return }
+              let phase = Phase(raw: raw, detail: payload["detail"] as? String) else { return }
         onPhase(phase)
     }
 }

@@ -22,12 +22,16 @@ final class NetflixWebSession: NSObject {
         self?.handleTitleRequest(request)
     }
     @ObservationIgnored private lazy var playerBridge = NetflixPlayerBridge { [weak self] phase in
-        self?.isSystemPlayerUp = (phase == .fullscreen)
+        self?.handlePlayerPhase(phase)
     }
-    /// True once the system player has actually taken over. The app holds a
-    /// cover over the web view until then, so Netflix's own player is never
-    /// what the viewer sees first.
-    private(set) var isSystemPlayerUp = false
+    /// True once the handoff has finished one way or the other — the system
+    /// player took over, or the viewer left it. The app covers the web view
+    /// until then, so Netflix's own player is never what they see first.
+    ///
+    /// It has to cover "left" as well as "arrived": keying it on the system
+    /// player being *up* meant closing that player put the cover straight
+    /// back, with no way out of it.
+    private(set) var isHandoffResolved = false
 #if DEBUG
     @ObservationIgnored private let diagnostics = NetflixDiagnostics()
 #endif
@@ -535,6 +539,16 @@ final class NetflixWebSession: NSObject {
         }
     }
 
+    private func handlePlayerPhase(_ phase: NetflixPlayerBridge.Phase) {
+        switch phase {
+        case .fullscreen, .left:
+            // Either way the handoff is over and the cover has done its job.
+            isHandoffResolved = true
+        case .report(let detail):
+            catalogLog("player: \(detail)")
+        }
+    }
+
     /// Presses play in the modal the sheet is showing. Netflix navigates to
     /// `/watch/<id>` itself from there, which the app already handles.
     func playTitleDetail() {
@@ -698,8 +712,8 @@ final class NetflixWebSession: NSObject {
             persistCurrentURLIfSafe()
         }
         // Leaving a watch route means the next playback starts covered again.
-        if isWatching == false, isSystemPlayerUp {
-            isSystemPlayerUp = false
+        if isWatching == false, isHandoffResolved {
+            isHandoffResolved = false
         }
         scheduleCatalogueReadIfNeeded()
     }
