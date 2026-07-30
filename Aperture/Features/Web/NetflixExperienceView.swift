@@ -104,6 +104,18 @@ struct NetflixExperienceView: View {
         .sheet(item: presentedTitle) { title in
             NetflixTitleDetailView(titleID: title.id)
         }
+        // The native detail, read out of Netflix's modal without ever showing
+        // it. Dismissing closes that modal in the page too.
+        .sheet(item: nativeTitleDetail) { detail in
+            NativeTitleDetailView(detail: detail)
+        }
+    }
+
+    private var nativeTitleDetail: Binding<NetflixCatalogReader.TitleDetail?> {
+        Binding(
+            get: { session.titleDetail },
+            set: { if $0 == nil { session.closeTitleDetail() } }
+        )
     }
 
     /// `sheet(item:)` wants an Identifiable, and the id is the identity.
@@ -254,10 +266,11 @@ private struct NetflixWebContentView: View {
         return catalogue
     }
 
-    /// Netflix's own modal is up in the page — step aside and let it be seen
-    /// rather than covering it with the rows it came from.
+    /// The rows stay up while the detail sheet is open — a sheet is meant to
+    /// sit in front of what it came from, and Netflix's own modal behind it
+    /// is never shown at all.
     private var isNativeVisible: Bool {
-        nativeCatalogue != nil && session.isShowingTitleModal == false
+        nativeCatalogue != nil
     }
 
     /// Covers the page while the reader works, so the viewer never sees the
@@ -283,7 +296,10 @@ private struct NetflixWebContentView: View {
                 // to remain the thing that plays — but drawn at zero. A
                 // material alone was not enough: the billboard autoplays a
                 // trailer, and the motion read straight through it.
-                .opacity(isNativeVisible ? 0 : 1)
+                // Also hidden while the reader works, or the loading surface
+                // would be a translucent material over a playing trailer and
+                // the motion would show straight through it.
+                .opacity(isNativeVisible || isWaitingForCatalogue ? 0 : 1)
 
             // The native rows sit *over* the web view rather than replacing
             // it. The vertical sweep the reader drives happens behind this,

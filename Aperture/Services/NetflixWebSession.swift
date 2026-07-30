@@ -39,6 +39,9 @@ final class NetflixWebSession: NSObject {
     /// anything. Until then the browse surface waits behind a loading view
     /// rather than showing the web page it is about to replace.
     private(set) var didAttemptCatalogue = false
+    /// The title the detail sheet is showing, read out of Netflix's modal.
+    var titleDetail: NetflixCatalogReader.TitleDetail?
+    private(set) var isOpeningTitle = false
     private(set) var extendingRowID: String?
     /// Rows that answered a page-forward with nothing new. Netflix reports no
     /// row length, so the end is only discoverable by hitting it.
@@ -449,46 +452,95 @@ final class NetflixWebSession: NSObject {
     }
 #endif
 
-    /// True while Netflix's own preview modal is up. Netflix puts `?jbv=<id>`
-    /// in the URL when it opens and takes it out when it closes, so the KVO
-    /// that already tracks the URL is the whole mechanism.
-    var isShowingTitleModal: Bool {
-        currentURL?.query?.contains("jbv=") == true
-    }
 
-    /// Opens a title in Netflix's own modal, falling back to the app's sheet.
+    /// Opens a title's detail as a real sheet.
     ///
-    /// The modal is richer and costs no extra web view, but it can only be
-    /// opened by clicking a tile that is still on the page — a full load of
-    /// `/browse?jbv=<id>` strips the query, and a synthesised popstate does
-    /// nothing. Rows that have been paged forward leave their earlier tiles
-    /// behind, and those fall back to the sheet, which always works.
+    /// Netflix's modal is opened in the page but never shown — it is only the
+    /// source of the text. What the viewer gets is a SwiftUI sheet, which is
+    /// what a detail-of-this-thing should be on visionOS, and it means the
+    /// page never has to be revealed. Revealing it was what made the
+    /// catalogue appear to jump: the page sits at its own scroll position,
+    /// nothing like where the native rows were.
+    ///
+    /// The modal stays open behind the sheet so its play button can be
+    /// pressed, and is closed through its own close button on dismiss.
     func openTitle(_ tile: NetflixCatalogReader.Tile) {
         Task {
             guard let webView = webViewStorage else {
                 presentedTitleID = tile.jbv
                 return
             }
-            let opened = try? await webView.callAsyncJavaScript(
+            isOpeningTitle = true
+            defer { isOpeningTitle = false }
+
+            let result = try? await webView.callAsyncJavaScript(
                 NetflixCatalogReader.openTitleSource,
                 arguments: ["id": tile.jbv],
                 in: nil,
                 contentWorld: .defaultClient
-            ) as? Bool
-            if opened == true {
-                catalogLog("opened \(tile.jbv) in Netflix's modal")
-            } else {
-                catalogLog("tile \(tile.jbv) is no longer on the page — using the sheet")
-                presentedTitleID = tile.jbv
+            )
+            struct Read: Decodable {
+                let ok: Bool
+                let facts: String?
+                let synopsis: String?
+                let genres: String?
+                let cast: String?
+                let hasPlay: Bool?
             }
+            guard let json = result as? String,
+                  let data = json.data(using: .utf8),
+                  let read = try? JSONDecoder().decode(Read.self, from: data),
+                  read.ok else {
+                // The tile has been paged out of its row, so Netflix cannot be
+                // asked about it. The web sheet loads /title/<id> and always
+                // works.
+                catalogLog("tile \(tile.jbv) is no longer on the page — using the web sheet")
+                presentedTitleID = tile.jbv
+                return
+            }
+
+            titleDetail = NetflixCatalogReader.TitleDetail(
+                id: tile.jbv,
+                name: tile.title,
+                artwork: tile.artwork,
+                facts: read.facts ?? "",
+                synopsis: read.synopsis ?? "",
+                genres: read.genres ?? "",
+                cast: read.cast ?? "",
+                hasPlay: read.hasPlay ?? false
+            )
+            catalogLog("read detail for \(tile.jbv)")
         }
     }
 
-    /// Dismisses Netflix's modal by going back, which is how the page itself
-    /// closes it — the URL loses `?jbv=` and the native rows come back.
-    func dismissTitleModal() {
-        guard isShowingTitleModal, let webView = webViewStorage, webView.canGoBack else { return }
-        webView.goBack()
+    /// Presses play in the modal the sheet is showing. Netflix navigates to
+    /// `/watch/<id>` itself from there, which the app already handles.
+    func playTitleDetail() {
+        guard let webView = webViewStorage else { return }
+        titleDetail = nil
+        Task {
+            _ = try? await webView.callAsyncJavaScript(
+                NetflixCatalogReader.pressModalPlaySource,
+                arguments: [:],
+                in: nil,
+                contentWorld: .defaultClient
+            )
+        }
+    }
+
+    /// Closes the page's modal when the sheet goes away, through Netflix's own
+    /// close button so its router and the URL stay in agreement.
+    func closeTitleDetail() {
+        titleDetail = nil
+        guard let webView = webViewStorage else { return }
+        Task {
+            _ = try? await webView.callAsyncJavaScript(
+                NetflixCatalogReader.closeModalSource,
+                arguments: [:],
+                in: nil,
+                contentWorld: .defaultClient
+            )
+        }
     }
 
     func pressBillboard(_ which: String) {

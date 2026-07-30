@@ -274,22 +274,126 @@ enum NetflixCatalogReader {
     })();
     """#
 
-    /// Opens Netflix's own preview modal for a title, by clicking the tile
-    /// that is already on the page. Returns whether it found one.
+    /// What a title's detail sheet draws. Read out of Netflix's own modal,
+    /// which is opened in the page but never shown.
+    struct TitleDetail: Identifiable, Sendable, Codable {
+        let id: String
+        let name: String
+        let artwork: URL?
+        /// Year, kind, quality, maturity rating — whatever Netflix listed,
+        /// already joined, because the pieces vary by title.
+        let facts: String
+        let synopsis: String
+        let genres: String
+        let cast: String
+        let hasPlay: Bool
+    }
+
+    /// Opens Netflix's preview modal in the page and reads it, without ever
+    /// showing it. The modal stays open so `pressModalPlaySource` can press
+    /// its play button; `closeModalSource` dismisses it.
     ///
-    /// Clicking a live anchor is the *only* way in. Both alternatives were
-    /// measured and neither works: loading `/browse?jbv=<id>` strips the query
-    /// and lands on a plain `/browse`, and `pushState` plus a synthesised
-    /// `popstate` changes the URL without Netflix reacting to it. So a title
-    /// whose tile has been recycled out of the page cannot be shown this way,
-    /// and the caller falls back to the app's own sheet.
+    /// Clicking a live tile is the *only* way to open it. Both alternatives
+    /// were measured and neither works: loading `/browse?jbv=<id>` strips the
+    /// query and lands on a plain `/browse`, and `pushState` plus a
+    /// synthesised `popstate` moves the URL without Netflix reacting. A title
+    /// whose tile has been paged out of the row cannot be opened this way, and
+    /// the caller falls back to the web sheet.
     nonisolated static let openTitleSource: String = #"""
+    return (async function () {
+        'use strict';
+
+        var MODAL = '[data-uia="modal-motion-container-DETAIL_MODAL"]';
+
+        function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
+
+        function text(el) {
+            try { return (el.textContent || '').trim(); } catch (e) { return ''; }
+        }
+
+        /* Netflix concatenates its metadata with no separators — the raw
+           string reads "2026리미티드 시리즈HD15+". Joining the children keeps
+           the pieces apart, and which pieces exist varies by title. */
+        function facts(modal) {
+            try {
+                var box = modal.querySelector('[data-uia="videoMetadata--container"]');
+                if (!box) { return ''; }
+                var parts = [];
+                var kids = box.querySelectorAll('*');
+                for (var i = 0; i < kids.length && parts.length < 6; i++) {
+                    if (kids[i].children.length) { continue; }
+                    var t = text(kids[i]);
+                    if (t && parts.indexOf(t) < 0) { parts.push(t); }
+                }
+                return parts.join(' · ');
+            } catch (e) { return ''; }
+        }
+
+        /* Strips Netflix's own label so the sheet can use its own. */
+        function tag(modal, uia, label) {
+            try {
+                var el = modal.querySelector('[data-uia="' + uia + '"]');
+                if (!el) { return ''; }
+                var t = text(el);
+                var colon = t.indexOf(':');
+                return colon >= 0 ? t.slice(colon + 1).trim() : t;
+            } catch (e) { return ''; }
+        }
+
+        try {
+            var link = document.querySelector('a[href*="jbv=' + id + '"]');
+            if (!link) { return JSON.stringify({ ok: false, reason: 'tile gone' }); }
+            link.click();
+
+            /* The modal animates in and fills itself progressively; poll for
+               the synopsis rather than guessing at a delay. */
+            var modal = null;
+            for (var waited = 0; waited < 6000; waited += 200) {
+                modal = document.querySelector(MODAL);
+                if (modal && modal.querySelector('[data-uia="preview-modal-synopsis"]')) { break; }
+                await sleep(200);
+            }
+            if (!modal) { return JSON.stringify({ ok: false, reason: 'modal never appeared' }); }
+
+            var syn = modal.querySelector('[data-uia="preview-modal-synopsis"]');
+            return JSON.stringify({
+                ok: true,
+                facts: facts(modal),
+                synopsis: syn ? text(syn) : '',
+                genres: tag(modal, 'previewModal--tags-genre'),
+                cast: tag(modal, 'previewModal--tags-person'),
+                hasPlay: !!modal.querySelector('[data-uia="play-button"]')
+            });
+        } catch (e) {
+            return JSON.stringify({ ok: false, reason: String(e) });
+        }
+    })();
+    """#
+
+    /// Presses play inside the open modal. Netflix then navigates to
+    /// `/watch/<id>` itself, which is what the app already handles.
+    nonisolated static let pressModalPlaySource: String = #"""
     return (function () {
         'use strict';
         try {
-            var link = document.querySelector('a[href*="jbv=' + id + '"]');
-            if (!link) { return false; }
-            link.click();
+            var modal = document.querySelector('[data-uia="modal-motion-container-DETAIL_MODAL"]');
+            var play = modal ? modal.querySelector('[data-uia="play-button"]') : null;
+            if (!play) { return false; }
+            play.click();
+            return true;
+        } catch (e) { return false; }
+    })();
+    """#
+
+    /// Closes the modal through Netflix's own close button, so its router and
+    /// the URL agree — the `?jbv=` comes back out on its own.
+    nonisolated static let closeModalSource: String = #"""
+    return (function () {
+        'use strict';
+        try {
+            var close = document.querySelector('[data-uia="previewModal-closebtn"]');
+            if (!close) { return false; }
+            close.click();
             return true;
         } catch (e) { return false; }
     })();
