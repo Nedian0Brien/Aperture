@@ -358,6 +358,19 @@ private struct NetflixSettingsView: View {
 
                 Section {
                     Toggle(
+                        "Scrollable Rows",
+                        systemImage: "arrow.left.and.right",
+                        isOn: Binding(
+                            get: { session.isRowScrollingEnabled },
+                            set: { session.setRowScrollingEnabled($0) }
+                        )
+                    )
+                } footer: {
+                    Text("Netflix's rows step one screen at a time for a mouse. This rebuilds them as real scroll views, which also stops a tap on a tile from paging the row. Netflix keeps about fourteen titles in a row at once, so the arrows still fetch the next batch.")
+                }
+
+                Section {
+                    Toggle(
                         "Native Video Player",
                         systemImage: "play.rectangle.on.rectangle",
                         isOn: Binding(

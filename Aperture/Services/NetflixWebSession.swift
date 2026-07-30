@@ -29,6 +29,7 @@ final class NetflixWebSession: NSObject {
     private var pendingURL: URL?
     private(set) var isPageTreatmentsEnabled = true
     private(set) var isNativeVideoPlayerEnabled = true
+    private(set) var isRowScrollingEnabled = false
     /// Set when the page asks the app to present a title; drives the sheet.
     var presentedTitleID: String?
     private var didRequestStart = false
@@ -55,10 +56,25 @@ final class NetflixWebSession: NSObject {
 
         defaults.register(defaults: [
             NetflixPageTreatments.defaultsKey: true,
-            NativeVideoHandoff.defaultsKey: true
+            NativeVideoHandoff.defaultsKey: true,
+            // Off: rebuilding the row as a scroll view moves pixels but not
+            // Netflix's page index, and its click handling reads that index —
+            // so a tap opened whatever sat in the same slot on the page
+            // Netflix still believed it was showing. See the type.
+            NetflixRowScrolling.defaultsKey: false
         ])
+        // Row scrolling shipped switched on for a while before the page-index
+        // desync came to light. A stored preference survives a change of
+        // default, so anyone who used those builds is switched back once —
+        // leaving it on can open the wrong title.
+        if defaults.bool(forKey: "web.rowScrolling.retired") == false {
+            defaults.set(false, forKey: NetflixRowScrolling.defaultsKey)
+            defaults.set(true, forKey: "web.rowScrolling.retired")
+        }
+
         isPageTreatmentsEnabled = defaults.bool(forKey: NetflixPageTreatments.defaultsKey)
         isNativeVideoPlayerEnabled = defaults.bool(forKey: NativeVideoHandoff.defaultsKey)
+        isRowScrollingEnabled = defaults.bool(forKey: NetflixRowScrolling.defaultsKey)
     }
 
     /// Creates the single long-lived web view at SwiftUI's UIKit creation
@@ -132,12 +148,19 @@ final class NetflixWebSession: NSObject {
         // Catalog tiles are anchors; a held pinch would pop Safari's
         // link-preview platter with a URL — the loudest browser tell left.
         webView.allowsLinkPreview = false
-        // Horizontal rows are page-internal overflow divs, so only the
-        // vertical document axis can gaze-scroll.
-        webView.scrollView.lookToScrollAxes = .vertical
+        // Rows become real scroll containers under NetflixRowScrolling, so
+        // both axes are worth offering to Look to Scroll. With that switch
+        // off the horizontal axis simply has nothing to drive.
+        webView.scrollView.lookToScrollAxes = [.horizontal, .vertical]
         webView.scrollView.showsVerticalScrollIndicator = false
         webView.scrollView.showsHorizontalScrollIndicator = false
         webView.scrollView.contentInsetAdjustmentBehavior = .never
+        // A window that rubber-bands on an axis it cannot actually scroll
+        // reads as a web page, not an app. These keep the bounce for real
+        // overscroll at the end of a long catalog and remove it everywhere
+        // there is nothing to reach.
+        webView.scrollView.alwaysBounceVertical = false
+        webView.scrollView.alwaysBounceHorizontal = false
 
 #if DEBUG
         webView.isInspectable = true
@@ -165,6 +188,9 @@ final class NetflixWebSession: NSObject {
         }
         if isNativeVideoPlayerEnabled {
             controller.addUserScript(NativeVideoHandoff.userScript)
+        }
+        if isRowScrollingEnabled {
+            controller.addUserScript(NetflixRowScrolling.userScript)
         }
         controller.addUserScript(NetflixTitlePresentation.browseScript)
     }
@@ -288,6 +314,17 @@ final class NetflixWebSession: NSObject {
             enableSource: NativeVideoHandoff.source,
             disableSource: NativeVideoHandoff.disableSource,
             store: { isNativeVideoPlayerEnabled = $0 }
+        )
+    }
+
+    func setRowScrollingEnabled(_ enabled: Bool) {
+        guard enabled != isRowScrollingEnabled else { return }
+        setInjection(
+            enabled: enabled,
+            defaultsKey: NetflixRowScrolling.defaultsKey,
+            enableSource: NetflixRowScrolling.source,
+            disableSource: NetflixRowScrolling.disableSource,
+            store: { isRowScrollingEnabled = $0 }
         )
     }
 
