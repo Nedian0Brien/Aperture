@@ -18,6 +18,9 @@ final class NetflixWebSession: NSObject {
     private static let externalURLSchemes: Set<String> = ["http", "https", "mailto", "itms-apps"]
 
     private let defaults: UserDefaults
+    @ObservationIgnored private lazy var titleBridge = NetflixTitleBridge { [weak self] request in
+        self?.handleTitleRequest(request)
+    }
 #if DEBUG
     @ObservationIgnored private let diagnostics = NetflixDiagnostics()
 #endif
@@ -26,6 +29,8 @@ final class NetflixWebSession: NSObject {
     private var pendingURL: URL?
     private(set) var isPageTreatmentsEnabled = true
     private(set) var isNativeVideoPlayerEnabled = true
+    /// Set when the page asks the app to present a title; drives the sheet.
+    var presentedTitleID: String?
     private var didRequestStart = false
     private var didStart = false
     private var consecutiveProcessTerminations = 0
@@ -96,6 +101,11 @@ final class NetflixWebSession: NSObject {
             name: NetflixDiagnostics.channel
         )
 #endif
+        configuration.userContentController.add(
+            titleBridge,
+            contentWorld: .defaultClient,
+            name: NetflixTitlePresentation.channel
+        )
         addUserScripts(to: configuration.userContentController)
 
         let webView = WKWebView(frame: .zero, configuration: configuration)
@@ -156,6 +166,56 @@ final class NetflixWebSession: NSObject {
         if isNativeVideoPlayerEnabled {
             controller.addUserScript(NativeVideoHandoff.userScript)
         }
+        controller.addUserScript(NetflixTitlePresentation.browseScript)
+    }
+
+    /// A title tap opens the app's own sheet; a play press inside it comes
+    /// back here, because this web view owns the session, the native player
+    /// handoff and cinema dimming — nothing else ever plays.
+    private func handleTitleRequest(_ request: NetflixTitlePresentation.Request) {
+        switch request {
+        case .open(let id):
+            presentedTitleID = id
+        case .play(let id):
+            presentedTitleID = nil
+            load(NetflixURLPolicy.makeURL(path: "/watch/\(id)"))
+        }
+    }
+
+    /// The sheet's own web view. It shares `WKWebsiteDataStore.default()`, so
+    /// the sign-in and DRM material live in one place regardless of how many
+    /// surfaces the app puts on screen.
+    func makeTitleDetailWebView(titleID: String) -> WKWebView {
+        let configuration = WKWebViewConfiguration()
+        configuration.websiteDataStore = .default()
+        configuration.defaultWebpagePreferences.allowsContentJavaScript = true
+        configuration.defaultWebpagePreferences.preferredContentMode = .desktop
+        configuration.allowsInlineMediaPlayback = true
+        configuration.mediaTypesRequiringUserActionForPlayback = []
+        configuration.preferences.isLookToScrollEnabled = true
+        configuration.limitsNavigationsToAppBoundDomains = false
+        configuration.userContentController.add(
+            titleBridge,
+            contentWorld: .defaultClient,
+            name: NetflixTitlePresentation.channel
+        )
+        configuration.userContentController.addUserScript(NetflixTitlePresentation.detailScript)
+
+        let webView = WKWebView(frame: .zero, configuration: configuration)
+        webView.isOpaque = false
+        webView.backgroundColor = .clear
+        webView.underPageBackgroundColor = .clear
+        webView.scrollView.backgroundColor = .clear
+        webView.allowsBackForwardNavigationGestures = false
+        webView.allowsLinkPreview = false
+        webView.scrollView.showsVerticalScrollIndicator = false
+        webView.scrollView.showsHorizontalScrollIndicator = false
+        webView.scrollView.alwaysBounceHorizontal = false
+#if DEBUG
+        webView.isInspectable = true
+#endif
+        webView.load(URLRequest(url: NetflixURLPolicy.makeURL(path: "/title/\(titleID)")))
+        return webView
     }
 
     /// Applies a switch to the live page as well as to future loads: the

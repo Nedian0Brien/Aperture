@@ -1,4 +1,5 @@
 import SwiftUI
+import WebKit
 
 struct NetflixExperienceView: View {
     @Environment(NetflixWebSession.self) private var session
@@ -96,6 +97,25 @@ struct NetflixExperienceView: View {
         .sheet(isPresented: $isShowingSettings) {
             NetflixSettingsView()
         }
+        // Netflix's own tile handler never runs (see NetflixTitlePresentation),
+        // so the detail surface is the app's, presented as a real visionOS
+        // sheet: it sits in front of the window and pushes the catalogue back,
+        // which is what a detail-of-this-thing should do here.
+        .sheet(item: presentedTitle) { title in
+            NetflixTitleDetailView(titleID: title.id)
+        }
+    }
+
+    /// `sheet(item:)` wants an Identifiable, and the id is the identity.
+    private struct PresentedTitle: Identifiable, Equatable {
+        let id: String
+    }
+
+    private var presentedTitle: Binding<PresentedTitle?> {
+        Binding(
+            get: { session.presentedTitleID.map(PresentedTitle.init(id:)) },
+            set: { session.presentedTitleID = $0?.id }
+        )
     }
 
     /// Tabs and the account menu belong to the signed-in browse experience;
@@ -547,4 +567,40 @@ private struct NetflixWebFailureView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(.regularMaterial)
     }
+}
+
+
+/// The title sheet: Netflix's own `/title/<id>` page in a web view of its
+/// own, sharing the session's cookies through `WKWebsiteDataStore.default()`.
+/// Nothing plays here — a press on play is caught in the page and handed to
+/// the main window, which owns the player.
+private struct NetflixTitleDetailView: View {
+    @Environment(NetflixWebSession.self) private var session
+    @Environment(\.dismiss) private var dismiss
+    let titleID: String
+
+    var body: some View {
+        NavigationStack {
+            NetflixTitleWebView(session: session, titleID: titleID)
+                .ignoresSafeArea()
+                .toolbar {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Done") { dismiss() }
+                    }
+                }
+        }
+        .frame(minWidth: 900, minHeight: 620)
+    }
+}
+
+private struct NetflixTitleWebView: UIViewRepresentable {
+    let session: NetflixWebSession
+    let titleID: String
+
+    func makeUIView(context: Context) -> WKWebView {
+        session.makeTitleDetailWebView(titleID: titleID)
+    }
+
+    // The sheet is rebuilt for each title, so there is nothing to update.
+    func updateUIView(_ webView: WKWebView, context: Context) {}
 }
