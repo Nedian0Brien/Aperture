@@ -240,9 +240,10 @@ final class NetflixWebSession: NSObject {
             controller.addUserScript(NetflixInlinePlayer.userScript)
         } else if isNativeVideoPlayerEnabled {
             controller.addUserScript(NativeVideoHandoff.userScript)
-            // Only worth injecting alongside the handoff: it exists to give
-            // the system player the title and captions the handoff loses.
-            controller.addUserScript(NetflixPlayerMetadata.userScript)
+            // NetflixPlayerMetadata is deliberately not injected any more.
+            // It existed to put back the title and captions AVKit's player
+            // lost; element fullscreen never takes them, and a mirrored
+            // caption track would draw a second copy over Netflix's own.
         }
         if isRowScrollingEnabled {
             controller.addUserScript(NetflixRowScrolling.userScript)

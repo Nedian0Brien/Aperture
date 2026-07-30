@@ -1,30 +1,30 @@
 import WebKit
 
-/// Hands Netflix's `<video>` on a watch page to the system's native video
-/// player.
+/// Takes Netflix's player fullscreen on a watch page, so it can be docked
+/// into a visionOS Environment.
 ///
-/// On visionOS WebKit presents a fullscreen `<video>` through AVKit rather
-/// than rendering it in the page. That is the only route to the system
-/// transport controls and, more importantly, to environment docking — the
-/// system can only lift video into an Environment once it owns the
-/// presentation. Inline web video stays a flat rectangle in the window.
+/// Environments are the point of this app, and the route to one is a
+/// fullscreen video: Safari for visionOS 2 added docking for exactly that,
+/// and the mountain button appears whenever something is playing fullscreen.
 ///
-/// The trade is real and the reason this has its own switch: WebKit's
-/// fullscreen isolates the video element, so every HTML overlay Netflix
-/// draws on top of it disappears. Netflix renders subtitles, "Skip Intro"
-/// and "Next Episode" as HTML, not as in-band tracks, so none of them
-/// survive the handoff. `NetflixPlayerMetadata` puts the subtitles back by
-/// mirroring them into a real `TextTrack`; Skip Intro and Next Episode stay
-/// lost.
+/// **Element fullscreen, not video fullscreen.** An earlier version called
+/// `video.webkitEnterFullscreen()`, which hands the element to AVKit. That
+/// works — the Environment button does appear — but it takes Netflix's entire
+/// UI away with it and then refuses to scrub what it was given: measured at
+/// handover, `dur=4121 seekable=[0-4121] ready=4` and still a dead timeline.
+/// Two commits tried to explain that away and both were wrong.
 ///
-/// **Seeking is lost too, and cannot be recovered here.** Measured at
-/// handover: the element reports a finite duration and its whole range as
-/// seekable, and still the system player's scrubber and skip buttons are
-/// inert — because the media is Media Source Extensions (`mse=1`), which
-/// WebKit's native fullscreen does not give an interactive timeline. Nothing
-/// the page does changes that, and the app cannot offer controls of its own
-/// while the system player owns the window. Anyone who needs to scrub turns
-/// this switch off and gets Netflix's own controls back.
+/// The answer was in front of us: Safari plays Netflix in Netflix's own web
+/// player, not AVKit, and Environments are reachable there all the same. So
+/// this puts Netflix's *player element* into fullscreen through the standard
+/// Fullscreen API and leaves everything else alone. Its scrubber, subtitles,
+/// Skip Intro and Next Episode all keep working, because none of them were
+/// ever taken away — and the video is still fullscreen, which is all docking
+/// asks for.
+///
+/// Netflix's own fullscreen button is pressed when its chrome is mounted, so
+/// its layout does whatever it normally does; `requestFullscreen()` on the
+/// player container is the fallback.
 ///
 /// Like every other injection in this app, it fails open: a miss leaves the
 /// stock web player exactly as it was.
@@ -94,22 +94,46 @@ enum NativeVideoHandoff {
                 } catch (e) { return false; }
             }
 
+            /* Element fullscreen, not video fullscreen.
+               `video.webkitEnterFullscreen()` hands the element to AVKit,
+               which takes Netflix's whole UI away with it — and then refuses
+               to scrub what it was given. Putting Netflix's *player element*
+               into fullscreen instead keeps its own controls, subtitles,
+               Skip Intro and Next Episode exactly as they are, and docking
+               into an Environment still works: that is what Safari does with
+               Netflix, and Environments are reachable there.
+
+               Netflix's own fullscreen button is preferred when the chrome
+               is mounted, so its layout does whatever it normally does. */
+            function playerElement() {
+                try {
+                    return document.querySelector('[data-uia="watch-video"]')
+                        || (video && video.parentElement)
+                        || document.documentElement;
+                } catch (e) { return document.documentElement; }
+            }
+
             function enter() {
                 try {
                     if (!on || settled || !video) { return false; }
-                    if (video.webkitDisplayingFullscreen) { return true; }
-                    /* Only true once metadata has landed; before that the
-                       call is a guaranteed no-op, so we wait and retry.  */
-                    if (!video.webkitSupportsFullscreen) { return false; }
-                    if (typeof video.webkitEnterFullscreen !== 'function') { return false; }
+                    if (document.fullscreenElement) { return true; }
                     if (!hasTimeline()) { return false; }
-                    video.webkitEnterFullscreen();
-                    return true;
+
+                    var button = document.querySelector('[data-uia="control-fullscreen-enter"]');
+                    if (button) { button.click(); return true; }
+
+                    var el = playerElement();
+                    if (el && typeof el.requestFullscreen === 'function') {
+                        /* Rejects without a user gesture; the gesture retry
+                           below carries it in on the viewer's next pinch. */
+                        el.requestFullscreen().catch(function () {});
+                        return true;
+                    }
+                    return false;
                 } catch (e) { return false; }
             }
 
-            /* The app puts its own cover over the web view while this works,
-               and needs to know when to take it away. */
+            /* The app watches these to know where the handoff got to. */
             function report(phase, detail) {
                 try {
                     var h = window.webkit && window.webkit.messageHandlers
@@ -118,10 +142,9 @@ enum NativeVideoHandoff {
                 } catch (e) { /* fail open */ }
             }
 
-            /* What AVKit is actually handed. Two rounds of reasoning about
-               why its scrubber is dead have been wrong, so this reports the
-               element's own account of itself at the moment of handover
-               instead of guessing again. */
+            /* The element's own account of itself at the moment it goes
+               fullscreen. Reasoning about this was wrong twice; the reading
+               is cheap and settles it. */
             function describeVideo() {
                 try {
                     var ranges = [];
@@ -184,46 +207,10 @@ enum NativeVideoHandoff {
                completely. */
             var COVER = 'data-ap-handoff';
 
-            /* An overlay, NOT `visibility: hidden` on the body. Hiding the
-               body took the video out of the render tree, and WebKit will
-               not put an unrendered element into fullscreen — the first
-               version of this cover stopped the handoff it was meant to
-               smooth. Occluding leaves the video rendered and enterable.
-
-               `pointer-events: none` so the gesture retry can still see the
-               viewer's next pinch through it. */
-            function installCoverStyle() {
-                try {
-                    if (document.getElementById('ap-handoff-style')) { return; }
-                    var style = document.createElement('style');
-                    style.id = 'ap-handoff-style';
-                    style.textContent =
-                        ':root[' + COVER + ']::after {' +
-                        '  content: ""; position: fixed; inset: 0;' +
-                        '  background: #000; z-index: 2147483647;' +
-                        '  pointer-events: none; }';
-                    (document.head || document.documentElement).appendChild(style);
-                } catch (e) { /* fail open — the web player just shows */ }
-            }
-
-            function cover() {
-                try {
-                    if (!on || settled) { return; }
-                    installCoverStyle();
-                    document.documentElement.setAttribute(COVER, '');
-                } catch (e) { /* fail open */ }
-            }
-
-            function uncover() {
-                try { document.documentElement.removeAttribute(COVER); }
-                catch (e) { /* fail open */ }
-            }
-
             function onBegin() {
                 /* The system player is up; stop trying. */
                 settled = true;
                 disarmGesture();
-                uncover();
                 report('fullscreen');
                 report('report', 'at handover ' + describeVideo());
             }
@@ -234,18 +221,22 @@ enum NativeVideoHandoff {
                    has to come back with them.                           */
                 settled = true;
                 disarmGesture();
-                uncover();
                 report('left');
+            }
+
+            function onFullscreenChange() {
+                try {
+                    if (document.fullscreenElement) { onBegin(); } else { onEnd(); }
+                } catch (e) { /* fail open */ }
             }
 
             function untrack() {
                 try {
                     if (video) {
-                        video.removeEventListener('webkitbeginfullscreen', onBegin);
-                        video.removeEventListener('webkitendfullscreen', onEnd);
                         video.removeEventListener('loadedmetadata', enter);
                         video.removeEventListener('playing', enter);
                     }
+                    document.removeEventListener('fullscreenchange', onFullscreenChange);
                 } catch (e) { /* fail open */ }
                 video = null;
                 disarmGesture();
@@ -257,10 +248,9 @@ enum NativeVideoHandoff {
                 video = next;
                 if (!video) { return; }
                 try {
-                    video.addEventListener('webkitbeginfullscreen', onBegin);
-                    video.addEventListener('webkitendfullscreen', onEnd);
                     video.addEventListener('loadedmetadata', enter);
                     video.addEventListener('playing', enter);
+                    document.addEventListener('fullscreenchange', onFullscreenChange);
                 } catch (e) { /* fail open */ }
             }
 
@@ -277,15 +267,9 @@ enum NativeVideoHandoff {
                         /* A different title is a fresh decision. */
                         settled = false;
                         untrack();
-                        uncover();
                     }
 
-                    if (!isWatch()) { untrack(); uncover(); return; }
-
-                    /* Hide the page from the moment a watch route appears,
-                       not from when the video is found — the web player is
-                       already drawing by then. */
-                    cover();
+                    if (!isWatch()) { untrack(); return; }
 
                     track(pickVideo());
                     if (!video || settled) { return; }
@@ -309,7 +293,6 @@ enum NativeVideoHandoff {
                         on = false;
                         if (timer !== null) { clearInterval(timer); timer = null; }
                         untrack();
-                        uncover();
                     } catch (e) { /* fail open */ }
                 }
             };

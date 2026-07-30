@@ -519,7 +519,7 @@ private struct NetflixSettingsView: View {
 
                 Section {
                     Toggle(
-                        "Native Video Player",
+                        "Fullscreen for Environments",
                         systemImage: "play.rectangle.on.rectangle",
                         isOn: Binding(
                             get: { session.isNativeVideoPlayerEnabled },
@@ -527,7 +527,7 @@ private struct NetflixSettingsView: View {
                         )
                     )
                 } footer: {
-                    Text("Plays titles in the visionOS system player, so playback can dock into an Environment. Subtitles are carried across, but scrubbing and skipping don't work in it — Netflix streams in a form the system player won't let you seek. Skip Intro and Next Episode are part of Netflix's web page and don't appear either. Turn this off for Netflix's own controls.")
+                    Text("Takes the player fullscreen when a title starts, so you can tap the mountain button and watch inside an Environment. Netflix's own controls, subtitles, Skip Intro and Next Episode all stay — this puts its player fullscreen rather than replacing it.")
                 }
 
                 Section("Troubleshooting") {
