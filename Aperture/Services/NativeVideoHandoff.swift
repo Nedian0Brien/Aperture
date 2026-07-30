@@ -121,14 +121,24 @@ enum NativeVideoHandoff {
                completely. */
             var COVER = 'data-ap-handoff';
 
+            /* An overlay, NOT `visibility: hidden` on the body. Hiding the
+               body took the video out of the render tree, and WebKit will
+               not put an unrendered element into fullscreen — the first
+               version of this cover stopped the handoff it was meant to
+               smooth. Occluding leaves the video rendered and enterable.
+
+               `pointer-events: none` so the gesture retry can still see the
+               viewer's next pinch through it. */
             function installCoverStyle() {
                 try {
                     if (document.getElementById('ap-handoff-style')) { return; }
                     var style = document.createElement('style');
                     style.id = 'ap-handoff-style';
                     style.textContent =
-                        ':root[' + COVER + '] body { visibility: hidden !important; }' +
-                        ':root[' + COVER + '] { background: #000 !important; }';
+                        ':root[' + COVER + ']::after {' +
+                        '  content: ""; position: fixed; inset: 0;' +
+                        '  background: #000; z-index: 2147483647;' +
+                        '  pointer-events: none; }';
                     (document.head || document.documentElement).appendChild(style);
                 } catch (e) { /* fail open — the web player just shows */ }
             }
