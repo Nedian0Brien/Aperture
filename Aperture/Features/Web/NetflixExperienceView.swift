@@ -389,6 +389,14 @@ private struct NetflixSettingsView: View {
                         Label("Web Compatibility", systemImage: "stethoscope")
                     }
 
+#if DEBUG
+                    NavigationLink {
+                        CatalogHarvestView()
+                    } label: {
+                        Label("Dump Catalog", systemImage: "square.grid.3x2")
+                    }
+#endif
+
                     Button("Reload Page", systemImage: "arrow.clockwise") {
                         session.reload()
                         dismiss()
@@ -500,6 +508,63 @@ private struct WebCompatibilityView: View {
         results = await session.checkSelectorHealth()
     }
 }
+
+#if DEBUG
+/// Runs the native-row viability probe against the page on screen and reports
+/// what it found. The detail lands in a file; this is the glance version, so
+/// the survey can be judged without pulling the container off the device.
+private struct CatalogHarvestView: View {
+    @Environment(NetflixWebSession.self) private var session
+    @State private var summary: NetflixCatalogHarvest.Summary?
+    @State private var isRunning = false
+    @State private var didRun = false
+
+    var body: some View {
+        List {
+            if let summary {
+                Section {
+                    LabeledContent("Rows", value: "\(summary.rows)")
+                    LabeledContent("Tiles", value: "\(summary.tiles)")
+                    LabeledContent("With a jbv id", value: "\(summary.withID)")
+                    LabeledContent("With artwork", value: "\(summary.withArtwork)")
+                    LabeledContent("With a title string", value: "\(summary.withName)")
+                    LabeledContent("Rows with a title", value: "\(summary.titledRows)")
+                } header: {
+                    Text("Measured on \(summary.path)")
+                } footer: {
+                    Text(summary.verdict)
+                }
+
+                Section("Written to") {
+                    Text(summary.fileURL?.lastPathComponent ?? "nowhere — the file could not be created")
+                        .font(.caption.monospaced())
+                }
+            } else if didRun {
+                ContentUnavailableView(
+                    "Nothing to survey",
+                    systemImage: "square.grid.3x2",
+                    description: Text("The page did not answer. Run this on a signed-in browse page.")
+                )
+            }
+        }
+        .navigationTitle("Dump Catalog")
+        .task { await run() }
+        .toolbar {
+            Button("Run Again", systemImage: "arrow.clockwise") {
+                Task { await run() }
+            }
+            .disabled(isRunning)
+        }
+    }
+
+    private func run() async {
+        isRunning = true
+        summary = await session.dumpCatalog()
+        didRun = true
+        isRunning = false
+    }
+}
+#endif
 
 #if targetEnvironment(simulator)
 private struct SimulatorPlaybackNoticeView: View {
