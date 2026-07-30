@@ -192,6 +192,21 @@ enum NetflixPageTreatments {
                 ':root[data-nv-route] .mainView',
                 '  { background-image: linear-gradient(rgba(0, 0, 0, 0.5), rgba(0, 0, 0, 0.35)) !important; }',
 
+                /* The title modal is the one piece of Netflix's own UI the */
+                /* app still shows, so it is worth making it read as a      */
+                /* panel rather than as a web page. Its own backdrop is a   */
+                /* flat wash; blurring what is behind instead is what a     */
+                /* visionOS sheet does, and the rounded corners and shadow  */
+                /* lift it off the page. Nothing here is load-bearing — a   */
+                /* renamed hook just leaves Netflix's own presentation.     */
+                ':root[data-nv-route] [data-uia="previewModal--backDrop"]',
+                '  { background: rgba(0, 0, 0, 0.55) !important;',
+                '    -webkit-backdrop-filter: blur(30px) saturate(140%) !important;',
+                '    backdrop-filter: blur(30px) saturate(140%) !important; }',
+                ':root[data-nv-route] [data-uia="modal-motion-container-DETAIL_MODAL"]',
+                '  { border-radius: 28px !important; overflow: hidden !important;',
+                '    box-shadow: 0 40px 90px rgba(0, 0, 0, 0.55) !important; }',
+
                 /* Browser tells: web scrollbars on inner scrollers, blue   */
                 /* selection, light form controls, drag-select while        */
                 /* swiping a carousel, long-pinch callouts.                 */

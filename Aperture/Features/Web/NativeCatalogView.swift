@@ -317,3 +317,23 @@ struct NativeBillboardView: View {
         }
     }
 }
+
+/// Covers the page while the reader builds the catalogue.
+///
+/// Without it the web catalogue renders, sits there for a few seconds, and is
+/// then replaced by the native rows — which reads as the app changing its mind
+/// rather than as loading.
+struct NativeCatalogLoadingView: View {
+    var body: some View {
+        ZStack {
+            Rectangle().fill(.regularMaterial)
+            VStack(spacing: 18) {
+                BrandMarkView()
+                    .accessibilityHidden(true)
+                ProgressView()
+                    .controlSize(.large)
+            }
+        }
+        .ignoresSafeArea()
+    }
+}

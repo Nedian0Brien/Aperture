@@ -226,26 +226,48 @@ private struct NetflixWebContentView: View {
             && session.navigationFailure == nil
     }
 
-    /// The catalogue to draw over this tab, or nil to let the web view show.
+    /// Whether this tab is one the native browse UI owns at all.
     ///
-    /// Fails open in every direction: the switch off, a browse route the
-    /// reader has not run on, a read that came back empty, playback, the
-    /// signed-out surfaces — any of them and the page is what the viewer
-    /// gets, exactly as before this existed.
+    /// Fails open in every direction: the switch off, playback, the
+    /// signed-out surfaces, a failure — any of them and the page is what the
+    /// viewer gets, exactly as before this existed.
+    private var wantsNativeRows: Bool {
+        session.isNativeRowsEnabled
+            && tab == selectedTab
+            && session.isWatching == false
+            && session.isShowingWelcome == false
+            && session.isShowingLaunchSurface == false
+            && session.navigationFailure == nil
+            && isSearchTabIdle == false
+    }
+
+    /// The catalogue to draw, once there is one.
+    ///
+    /// Deliberately not gated on the modal. Removing this view while Netflix's
+    /// modal is up threw away the ScrollView along with it, so every title
+    /// opened put the catalogue back at the top; it stays mounted and is
+    /// hidden instead.
     private var nativeCatalogue: NetflixCatalogReader.Catalogue? {
-        guard session.isNativeRowsEnabled,
-              tab == selectedTab,
-              session.isWatching == false,
-              session.isShowingWelcome == false,
-              session.isShowingLaunchSurface == false,
-              session.navigationFailure == nil,
-              isSearchTabIdle == false,
-              // Netflix's own modal is up in the page — step aside and let it
-              // be seen rather than covering it with the rows it came from.
-              session.isShowingTitleModal == false,
-              let catalogue = session.catalogue,
-              catalogue.isUsable else { return nil }
+        guard wantsNativeRows, let catalogue = session.catalogue, catalogue.isUsable else {
+            return nil
+        }
         return catalogue
+    }
+
+    /// Netflix's own modal is up in the page — step aside and let it be seen
+    /// rather than covering it with the rows it came from.
+    private var isNativeVisible: Bool {
+        nativeCatalogue != nil && session.isShowingTitleModal == false
+    }
+
+    /// Covers the page while the reader works, so the viewer never sees the
+    /// web catalogue appear and then get replaced a few seconds later. Drops
+    /// away for good once the reader has had its go, whatever it found.
+    private var isWaitingForCatalogue: Bool {
+        wantsNativeRows
+            && session.catalogue == nil
+            && session.didAttemptCatalogue == false
+            && session.hasCommittedContent
     }
 
     var body: some View {
@@ -261,7 +283,7 @@ private struct NetflixWebContentView: View {
                 // to remain the thing that plays — but drawn at zero. A
                 // material alone was not enough: the billboard autoplays a
                 // trailer, and the motion read straight through it.
-                .opacity(nativeCatalogue == nil ? 1 : 0)
+                .opacity(isNativeVisible ? 0 : 1)
 
             // The native rows sit *over* the web view rather than replacing
             // it. The vertical sweep the reader drives happens behind this,
@@ -271,7 +293,17 @@ private struct NetflixWebContentView: View {
                     Rectangle().fill(.regularMaterial)
                     NativeCatalogView(catalogue: catalogue)
                 }
-                .transition(.opacity.animation(.easeInOut(duration: 0.3)))
+                // Hidden rather than removed: taking it out of the hierarchy
+                // discards the ScrollView's position, and the catalogue
+                // jumped back to the top every time a title was opened.
+                .opacity(isNativeVisible ? 1 : 0)
+                .allowsHitTesting(isNativeVisible)
+                .animation(.easeInOut(duration: 0.25), value: isNativeVisible)
+            }
+
+            if isWaitingForCatalogue {
+                NativeCatalogLoadingView()
+                    .transition(.opacity.animation(.easeInOut(duration: 0.25)))
             }
 
             if session.isLoading, session.hasCommittedContent {

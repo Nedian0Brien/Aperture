@@ -35,6 +35,10 @@ final class NetflixWebSession: NSObject {
     /// lands; the web view shows through until then and if it never does.
     private(set) var catalogue: NetflixCatalogReader.Catalogue?
     private(set) var isCatalogueLoading = false
+    /// True once the reader has run its retries, whether or not it found
+    /// anything. Until then the browse surface waits behind a loading view
+    /// rather than showing the web page it is about to replace.
+    private(set) var didAttemptCatalogue = false
     private(set) var extendingRowID: String?
     /// Rows that answered a page-forward with nothing new. Netflix reports no
     /// row length, so the end is only discoverable by hitting it.
@@ -403,7 +407,10 @@ final class NetflixWebSession: NSObject {
     func refreshCatalogue() async {
         guard isNativeRowsEnabled, isCatalogueLoading == false else { return }
         isCatalogueLoading = true
-        defer { isCatalogueLoading = false }
+        defer {
+            isCatalogueLoading = false
+            didAttemptCatalogue = true
+        }
 
         for attempt in 1...3 {
             if let read = await readCatalogue(), read.isUsable {
