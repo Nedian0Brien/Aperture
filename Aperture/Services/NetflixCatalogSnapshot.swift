@@ -44,12 +44,15 @@ enum NetflixCatalogSnapshot {
             trimmed.tiles = Array(row.tiles.prefix(maxTilesPerRow))
             return trimmed
         }
-        let artwork = await fetchArtwork(for: rows)
+        let artwork = await fetchArtwork(for: rows, billboard: catalogue.billboard)
 
         // The session has to be injected explicitly: ImageRenderer builds its
         // content outside any view hierarchy, so the environment is empty and
         // the first version trapped on a missing NetflixWebSession.
         let content = VStack(alignment: .leading, spacing: 34) {
+            if let billboard = catalogue.billboard {
+                NativeBillboardView(billboard: billboard, resolveArtwork: { artwork[$0] })
+            }
             ForEach(rows) { row in
                 NativeCatalogRowView(
                     row: row,
@@ -86,9 +89,11 @@ enum NetflixCatalogSnapshot {
     /// that these URLs load from `URLSession` at all — the same path
     /// `AsyncImage` takes, with no cookies attached by us.
     private static func fetchArtwork(
-        for rows: [NetflixCatalogReader.Row]
+        for rows: [NetflixCatalogReader.Row],
+        billboard: NetflixCatalogReader.Billboard?
     ) async -> [URL?: UIImage] {
         let urls = rows.flatMap(\.tiles).compactMap(\.artwork)
+            + [billboard?.background, billboard?.logo].compactMap { $0 }
         var out: [URL?: UIImage] = [:]
 
         await withTaskGroup(of: (URL, UIImage?).self) { group in

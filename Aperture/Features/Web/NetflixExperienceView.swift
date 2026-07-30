@@ -240,6 +240,9 @@ private struct NetflixWebContentView: View {
               session.isShowingLaunchSurface == false,
               session.navigationFailure == nil,
               isSearchTabIdle == false,
+              // Netflix's own modal is up in the page — step aside and let it
+              // be seen rather than covering it with the rows it came from.
+              session.isShowingTitleModal == false,
               let catalogue = session.catalogue,
               catalogue.isUsable else { return nil }
         return catalogue
@@ -253,12 +256,16 @@ private struct NetflixWebContentView: View {
             Color.clear
 
             PersistentNetflixWebView(session: session, isActive: tab == selectedTab)
+                // Kept in the hierarchy at full size while the native rows
+                // are up — it has to stay laid out to keep hydrating rows and
+                // to remain the thing that plays — but drawn at zero. A
+                // material alone was not enough: the billboard autoplays a
+                // trailer, and the motion read straight through it.
+                .opacity(nativeCatalogue == nil ? 1 : 0)
 
             // The native rows sit *over* the web view rather than replacing
-            // it: the page has to stay laid out at full size to keep
-            // hydrating rows and to remain the thing that plays. Its own
-            // material hides it, and the vertical sweep the reader drives
-            // happens behind this where nobody sees it.
+            // it. The vertical sweep the reader drives happens behind this,
+            // where nobody sees it.
             if let catalogue = nativeCatalogue {
                 ZStack {
                     Rectangle().fill(.regularMaterial)

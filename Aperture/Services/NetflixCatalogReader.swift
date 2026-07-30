@@ -70,8 +70,24 @@ enum NetflixCatalogReader {
         var kind: CardKind { tiles.first?.kind ?? .standard }
     }
 
+    /// The hero at the top of the page. Netflix gives it no id — its play and
+    /// info controls are `<button>`s, not links — so the app cannot address
+    /// its title directly. Instead the native buttons drive Netflix's own,
+    /// the same way `navigate` drives its nav links.
+    struct Billboard: Sendable, Codable {
+        let logo: URL?
+        let background: URL?
+        let metadata: String
+        let synopsis: String
+        let hasPlay: Bool
+        let hasMoreInfo: Bool
+
+        var isUsable: Bool { background != nil || logo != nil }
+    }
+
     struct Catalogue: Sendable, Codable {
         let path: String
+        var billboard: Billboard?
         var rows: [Row]
 
         var isUsable: Bool { rows.contains { $0.tiles.isEmpty == false } }
@@ -205,10 +221,45 @@ enum NetflixCatalogReader {
             } catch (e) { return null; }
         }
 
+        /* The hero. Its own `billboard-title` element contains the metadata
+           line and the synopsis both, so the pieces are read individually
+           rather than from it. There is no title text anywhere — the name is
+           artwork, in `billboard-logo`. */
+        function readBillboard() {
+            try {
+                var bb = document.querySelector('[data-uia="billboard"]');
+                if (!bb) { return null; }
+                var logo = bb.querySelector('[data-uia="billboard-logo"]');
+                var bg = bb.querySelector('[data-uia="billboard-background-media+image"]');
+                var syn = bb.querySelector('[data-uia="billboard-synopsis"]');
+                var synText = syn ? text(syn) : '';
+                /* The metadata line — kind, year, runtime, rating — is not in
+                   `billboard-metadata`, which nests the synopsis. It is the
+                   remainder of `billboard-title` once the synopsis is taken
+                   out. Measured: "영화•애니•2025•2시간 34분•" + the synopsis. */
+                var titleEl = bb.querySelector('[data-uia="billboard-title"]');
+                var metaText = titleEl ? text(titleEl) : '';
+                if (synText && metaText.indexOf(synText) >= 0) {
+                    metaText = metaText.replace(synText, '').trim();
+                }
+                /* Netflix separates the parts with bullets and leaves a
+                   trailing one where the synopsis was. */
+                metaText = metaText.replace(/[•·]\s*$/, '').trim();
+                return {
+                    logo: logo ? (logo.currentSrc || attr(logo, 'src') || null) : null,
+                    background: bg ? (bg.currentSrc || attr(bg, 'src') || null) : null,
+                    metadata: metaText,
+                    synopsis: synText,
+                    hasPlay: !!bb.querySelector('[data-uia="play-video-button"]'),
+                    hasMoreInfo: !!bb.querySelector('[data-uia="billboard-more-info"]')
+                };
+            } catch (e) { return null; }
+        }
+
         try {
             await waitForFirstRow(6000);
             await sweep(14);
-            var out = { path: location.pathname, rows: [] };
+            var out = { path: location.pathname, billboard: readBillboard(), rows: [] };
             var sections = document.querySelectorAll(ROW_SEL);
             for (var i = 0; i < sections.length; i++) {
                 var row = readRow(sections[i]);
@@ -222,6 +273,120 @@ enum NetflixCatalogReader {
         }
     })();
     """#
+
+    /// Opens Netflix's own preview modal for a title, by clicking the tile
+    /// that is already on the page. Returns whether it found one.
+    ///
+    /// Clicking a live anchor is the *only* way in. Both alternatives were
+    /// measured and neither works: loading `/browse?jbv=<id>` strips the query
+    /// and lands on a plain `/browse`, and `pushState` plus a synthesised
+    /// `popstate` changes the URL without Netflix reacting to it. So a title
+    /// whose tile has been recycled out of the page cannot be shown this way,
+    /// and the caller falls back to the app's own sheet.
+    nonisolated static let openTitleSource: String = #"""
+    return (function () {
+        'use strict';
+        try {
+            var link = document.querySelector('a[href*="jbv=' + id + '"]');
+            if (!link) { return false; }
+            link.click();
+            return true;
+        } catch (e) { return false; }
+    })();
+    """#
+
+    /// Presses one of the billboard's own controls. Netflix gives the hero no
+    /// addressable id, so the native buttons drive its buttons rather than
+    /// navigating anywhere themselves.
+    nonisolated static let pressBillboardSource: String = #"""
+    return (function () {
+        'use strict';
+        try {
+            var sel = which === 'play'
+                ? '[data-uia="play-video-button"]'
+                : '[data-uia="billboard-more-info"]';
+            var bb = document.querySelector('[data-uia="billboard"]');
+            var button = bb ? bb.querySelector(sel) : null;
+            if (!button) { return false; }
+            button.click();
+            return true;
+        } catch (e) { return false; }
+    })();
+    """#
+
+    /// Pages a single row forward through Netflix's own arrow and returns the
+    /// tiles it holds afterwards.
+    ///
+    /// A row only ever keeps a recycling window in the DOM — nine to fourteen
+    /// tiles regardless of how long it claims to be — so this is the only way
+    /// to see past the first screenful. The caller appends whatever is new.
+    nonisolated static let extendRowSource: String = #"""
+    return (async function () {
+        'use strict';
+
+        function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
+
+        try {
+            var section = document.querySelector('[data-uia="' + rowId + '"]');
+            if (!section) { return JSON.stringify({ ok: false, reason: 'row gone' }); }
+
+            var forward = section.querySelector('[data-uia="carousel-right-button"]');
+            if (!forward) { return JSON.stringify({ ok: false, reason: 'no arrow' }); }
+            forward.click();
+            /* One paging animation, with margin. Reading sooner catches the
+               row mid-rotation and returns a mixture of both pages. */
+            await sleep(900);
+
+            var tiles = [];
+            var seen = {};
+            var cards = section.querySelectorAll('a[href*="jbv="]');
+            for (var i = 0; i < cards.length; i++) {
+                var a = cards[i];
+                var m = (a.getAttribute('href') || '').match(/jbv=(\d+)/);
+                if (!m || seen[m[1]]) { continue; }
+                seen[m[1]] = 1;
+                var card = a.closest('[data-uia$="-card"]') || a.querySelector('[data-uia$="-card"]');
+                var img = a.querySelector('img');
+                tiles.push({
+                    jbv: m[1],
+                    title: a.getAttribute('aria-label') || (img ? img.getAttribute('alt') : '') || '',
+                    artwork: img ? (img.currentSrc || img.getAttribute('src') || null) : null,
+                    kind: card ? card.getAttribute('data-uia') : null
+                });
+            }
+            return JSON.stringify({ ok: true, tiles: tiles });
+        } catch (e) {
+            return JSON.stringify({ ok: false, reason: String(e) });
+        }
+    })();
+    """#
+
+    /// Decodes the tiles returned by `extendRowSource`.
+    static func decodeTiles(json: String, rowID: String) -> [Tile]? {
+        struct RawTile: Decodable {
+            let jbv: String
+            let title: String
+            let artwork: String?
+            let kind: String?
+        }
+        struct Result: Decodable {
+            let ok: Bool
+            let tiles: [RawTile]?
+        }
+        guard let data = json.data(using: .utf8),
+              let result = try? JSONDecoder().decode(Result.self, from: data),
+              result.ok, let raw = result.tiles else { return nil }
+
+        return raw.map { tile in
+            Tile(
+                jbv: tile.jbv,
+                title: tile.title,
+                artwork: tile.artwork.flatMap(URL.init(string:)),
+                kind: CardKind(uia: tile.kind),
+                rowScopedID: "\(rowID)/\(tile.jbv)"
+            )
+        }
+    }
 
     /// Decodes what the page returned. The JS reports `kind` as Netflix's raw
     /// `data-uia`, so the mapping to `CardKind` lives here rather than in the
@@ -239,8 +404,17 @@ enum NetflixCatalogReader {
             let title: String
             let tiles: [RawTile]
         }
+        struct RawBillboard: Decodable {
+            let logo: String?
+            let background: String?
+            let metadata: String
+            let synopsis: String
+            let hasPlay: Bool
+            let hasMoreInfo: Bool
+        }
         struct RawCatalogue: Decodable {
             let path: String
+            let billboard: RawBillboard?
             let rows: [RawRow]
         }
 
@@ -264,6 +438,20 @@ enum NetflixCatalogReader {
                 }
             )
         }
-        return Catalogue(path: raw.path, rows: rows)
+        let billboard = raw.billboard.map {
+            Billboard(
+                logo: $0.logo.flatMap(URL.init(string:)),
+                background: $0.background.flatMap(URL.init(string:)),
+                metadata: $0.metadata,
+                synopsis: $0.synopsis,
+                hasPlay: $0.hasPlay,
+                hasMoreInfo: $0.hasMoreInfo
+            )
+        }
+        return Catalogue(
+            path: raw.path,
+            billboard: billboard?.isUsable == true ? billboard : nil,
+            rows: rows
+        )
     }
 }

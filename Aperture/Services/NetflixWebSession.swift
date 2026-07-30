@@ -35,6 +35,10 @@ final class NetflixWebSession: NSObject {
     /// lands; the web view shows through until then and if it never does.
     private(set) var catalogue: NetflixCatalogReader.Catalogue?
     private(set) var isCatalogueLoading = false
+    private(set) var extendingRowID: String?
+    /// Rows that answered a page-forward with nothing new. Netflix reports no
+    /// row length, so the end is only discoverable by hitting it.
+    private(set) var exhaustedRowIDs: Set<String> = []
     @ObservationIgnored private var didScheduleCatalogueRead = false
     /// Set when the page asks the app to present a title; drives the sheet.
     var presentedTitleID: String?
@@ -384,7 +388,8 @@ final class NetflixWebSession: NSObject {
             catalogLog("could not decode \(json.count) bytes")
             return nil
         }
-        catalogLog("read \(catalogue.rows.count) rows, \(catalogue.rows.reduce(0) { $0 + $1.tiles.count }) tiles from \(catalogue.path)")
+        catalogLog("read \(catalogue.rows.count) rows, \(catalogue.rows.reduce(0) { $0 + $1.tiles.count }) tiles"
+            + ", billboard \(catalogue.billboard == nil ? "missing" : "ok") from \(catalogue.path)")
         return catalogue
     }
 
@@ -436,6 +441,102 @@ final class NetflixWebSession: NSObject {
         }
     }
 #endif
+
+    /// True while Netflix's own preview modal is up. Netflix puts `?jbv=<id>`
+    /// in the URL when it opens and takes it out when it closes, so the KVO
+    /// that already tracks the URL is the whole mechanism.
+    var isShowingTitleModal: Bool {
+        currentURL?.query?.contains("jbv=") == true
+    }
+
+    /// Opens a title in Netflix's own modal, falling back to the app's sheet.
+    ///
+    /// The modal is richer and costs no extra web view, but it can only be
+    /// opened by clicking a tile that is still on the page — a full load of
+    /// `/browse?jbv=<id>` strips the query, and a synthesised popstate does
+    /// nothing. Rows that have been paged forward leave their earlier tiles
+    /// behind, and those fall back to the sheet, which always works.
+    func openTitle(_ tile: NetflixCatalogReader.Tile) {
+        Task {
+            guard let webView = webViewStorage else {
+                presentedTitleID = tile.jbv
+                return
+            }
+            let opened = try? await webView.callAsyncJavaScript(
+                NetflixCatalogReader.openTitleSource,
+                arguments: ["id": tile.jbv],
+                in: nil,
+                contentWorld: .defaultClient
+            ) as? Bool
+            if opened == true {
+                catalogLog("opened \(tile.jbv) in Netflix's modal")
+            } else {
+                catalogLog("tile \(tile.jbv) is no longer on the page — using the sheet")
+                presentedTitleID = tile.jbv
+            }
+        }
+    }
+
+    /// Dismisses Netflix's modal by going back, which is how the page itself
+    /// closes it — the URL loses `?jbv=` and the native rows come back.
+    func dismissTitleModal() {
+        guard isShowingTitleModal, let webView = webViewStorage, webView.canGoBack else { return }
+        webView.goBack()
+    }
+
+    func pressBillboard(_ which: String) {
+        Task {
+            guard let webView = webViewStorage else { return }
+            _ = try? await webView.callAsyncJavaScript(
+                NetflixCatalogReader.pressBillboardSource,
+                arguments: ["which": which],
+                in: nil,
+                contentWorld: .defaultClient
+            )
+        }
+    }
+
+    /// Pages one row forward in the page and appends whatever is new.
+    ///
+    /// A row holds only a recycling window — nine to fourteen tiles however
+    /// long it is — so this is the only way past the first screenful. Netflix
+    /// gives no count, so there is no progress to show and no way to know the
+    /// end has been reached except by asking and getting nothing back.
+    func extendRow(_ rowID: String) async {
+        guard let webView = webViewStorage,
+              extendingRowID == nil,
+              let index = catalogue?.rows.firstIndex(where: { $0.id == rowID }) else { return }
+
+        extendingRowID = rowID
+        defer { extendingRowID = nil }
+
+        let result = try? await webView.callAsyncJavaScript(
+            NetflixCatalogReader.extendRowSource,
+            arguments: ["rowId": rowID],
+            in: nil,
+            contentWorld: .defaultClient
+        )
+        guard let json = result as? String,
+              let tiles = NetflixCatalogReader.decodeTiles(json: json, rowID: rowID) else {
+            catalogLog("extend \(rowID): nothing came back")
+            return
+        }
+
+        guard var catalogue else { return }
+        let existing = Set(catalogue.rows[index].tiles.map(\.jbv))
+        let fresh = tiles.filter { existing.contains($0.jbv) == false }
+        guard fresh.isEmpty == false else {
+            exhaustedRowIDs.insert(rowID)
+            catalogLog("extend \(rowID): no new tiles — row is exhausted")
+            return
+        }
+        catalogue.rows[index].tiles.append(contentsOf: fresh)
+        self.catalogue = catalogue
+        catalogLog("extend \(rowID): +\(fresh.count) tiles, now \(catalogue.rows[index].tiles.count)")
+    }
+
+    func isExtending(_ rowID: String) -> Bool { extendingRowID == rowID }
+    func isExhausted(_ rowID: String) -> Bool { exhaustedRowIDs.contains(rowID) }
 
     func setNativeRowsEnabled(_ enabled: Bool) {
         guard enabled != isNativeRowsEnabled else { return }

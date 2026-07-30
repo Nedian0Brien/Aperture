@@ -21,10 +21,19 @@ struct NativeCatalogView: View {
     var body: some View {
         ScrollView(.vertical) {
             LazyVStack(alignment: .leading, spacing: 34) {
+                if let billboard = catalogue.billboard {
+                    NativeBillboardView(billboard: billboard)
+                        .padding(.bottom, 6)
+                }
+
                 ForEach(catalogue.rows) { row in
-                    NativeCatalogRowView(row: row) { tile in
-                        session.presentedTitleID = tile.jbv
-                    }
+                    NativeCatalogRowView(
+                        row: row,
+                        isExtending: session.isExtending(row.id),
+                        isExhausted: session.isExhausted(row.id),
+                        extend: { Task { await session.extendRow(row.id) } },
+                        open: { session.openTitle($0) }
+                    )
                 }
             }
             .padding(.vertical, 28)
@@ -66,6 +75,9 @@ struct NativeCatalogRowView: View {
     /// For the DEBUG snapshot only: `ImageRenderer` never materialises lazy
     /// containers, so a captured row came out as a title over empty space.
     var eager = false
+    var isExtending = false
+    var isExhausted = false
+    var extend: () -> Void = {}
     let open: (NetflixCatalogReader.Tile) -> Void
 
     /// Netflix's own slot is 262pt wide at a 1440px window. Matching it keeps
@@ -87,14 +99,43 @@ struct NativeCatalogRowView: View {
                     .padding(.vertical, 6)
             } else {
                 ScrollView(.horizontal) {
-                    LazyHStack(spacing: 14) { tiles }
-                        .padding(.horizontal, 34)
-                        // Give the hover effects room to grow into rather than
-                        // clipping them at the row's bounds.
-                        .padding(.vertical, 6)
+                    LazyHStack(spacing: 14) {
+                        tiles
+                        loadMore
+                    }
+                    .padding(.horizontal, 34)
+                    // Give the hover effects room to grow into rather than
+                    // clipping them at the row's bounds.
+                    .padding(.vertical, 6)
                 }
                 .scrollIndicators(.hidden)
             }
+        }
+    }
+
+    /// Netflix keeps only a recycling window of a row in the page, so the
+    /// rest has to be fetched by paging its carousel behind the scenes. It
+    /// reports no row length, so this cannot be a progress bar and cannot
+    /// know it is the last press until the press returns nothing.
+    @ViewBuilder
+    private var loadMore: some View {
+        if isExhausted == false {
+            Button(action: extend) {
+                VStack(spacing: 10) {
+                    if isExtending {
+                        ProgressView()
+                    } else {
+                        Image(systemName: "arrow.right").font(.title2)
+                    }
+                    Text(isExtending ? "가져오는 중" : "더 보기")
+                        .font(.callout)
+                }
+                .frame(width: 132, height: tileWidth / row.kind.aspectRatio)
+                .contentShape(.hoverEffect, .rect(cornerRadius: 12))
+                .hoverEffect(.highlight)
+            }
+            .buttonStyle(.plain)
+            .disabled(isExtending)
         }
     }
 
@@ -167,6 +208,112 @@ struct NativeCatalogTileView: View {
                 .font(.caption)
                 .multilineTextAlignment(.center)
                 .padding(8)
+        }
+    }
+}
+
+/// The hero at the top of the page, drawn natively.
+///
+/// Netflix gives the billboard no addressable id — its play and info controls
+/// are `<button>`s with no href — so these buttons press its buttons rather
+/// than navigating anywhere themselves. The title itself is artwork, not
+/// text: `billboard-logo` is the only place the name appears.
+struct NativeBillboardView: View {
+    @Environment(NetflixWebSession.self) private var session
+
+    let billboard: NetflixCatalogReader.Billboard
+    /// Pre-fetched artwork, for the DEBUG snapshot only. See
+    /// `NativeCatalogRowView` for why `AsyncImage` cannot be captured.
+    var resolveArtwork: (URL) -> UIImage? = { _ in nil }
+
+    var body: some View {
+        ZStack(alignment: .bottomLeading) {
+            background
+                .frame(height: 420)
+                .clipped()
+            // Netflix's own artwork carries no scrim, and the type below sits
+            // straight on it.
+            .overlay {
+                LinearGradient(
+                    colors: [.clear, .black.opacity(0.35), .black.opacity(0.85)],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+            }
+
+            VStack(alignment: .leading, spacing: 14) {
+                if let logo = billboard.logo {
+                    logoImage(logo)
+                        .frame(maxWidth: 300, maxHeight: 130, alignment: .leading)
+                }
+
+                if billboard.metadata.isEmpty == false {
+                    Text(billboard.metadata)
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                }
+
+                if billboard.synopsis.isEmpty == false {
+                    Text(billboard.synopsis)
+                        .font(.body)
+                        .lineLimit(3)
+                        .frame(maxWidth: 620, alignment: .leading)
+                }
+
+                HStack(spacing: 14) {
+                    if billboard.hasPlay {
+                        Button {
+                            session.pressBillboard("play")
+                        } label: {
+                            Label("재생", systemImage: "play.fill")
+                                .padding(.horizontal, 10)
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .tint(.white)
+                        .foregroundStyle(.black)
+                    }
+
+                    if billboard.hasMoreInfo {
+                        Button("상세 정보", systemImage: "info.circle") {
+                            session.pressBillboard("moreInfo")
+                        }
+                        .buttonStyle(.bordered)
+                    }
+                }
+                .padding(.top, 4)
+            }
+            .padding(34)
+        }
+        .frame(height: 420)
+        .clipShape(.rect(cornerRadius: 18))
+        .padding(.horizontal, 34)
+    }
+
+    @ViewBuilder
+    private var background: some View {
+        if let url = billboard.background, let resolved = resolveArtwork(url) {
+            Image(uiImage: resolved).resizable().scaledToFill()
+        } else {
+            AsyncImage(url: billboard.background) { phase in
+                if case .success(let image) = phase {
+                    image.resizable().scaledToFill()
+                } else {
+                    Rectangle().fill(.quaternary)
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func logoImage(_ url: URL) -> some View {
+        if let resolved = resolveArtwork(url) {
+            Image(uiImage: resolved).resizable().scaledToFit()
+        } else {
+            AsyncImage(url: url) { phase in
+                if case .success(let image) = phase {
+                    image.resizable().scaledToFit()
+                }
+            }
         }
     }
 }
