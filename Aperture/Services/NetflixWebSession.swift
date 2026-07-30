@@ -207,6 +207,9 @@ final class NetflixWebSession: NSObject {
         }
         if isNativeVideoPlayerEnabled {
             controller.addUserScript(NativeVideoHandoff.userScript)
+            // Only worth injecting alongside the handoff: it exists to give
+            // the system player the title and captions the handoff loses.
+            controller.addUserScript(NetflixPlayerMetadata.userScript)
         }
         if isRowScrollingEnabled {
             controller.addUserScript(NetflixRowScrolling.userScript)
@@ -330,8 +333,8 @@ final class NetflixWebSession: NSObject {
         setInjection(
             enabled: enabled,
             defaultsKey: NativeVideoHandoff.defaultsKey,
-            enableSource: NativeVideoHandoff.source,
-            disableSource: NativeVideoHandoff.disableSource,
+            enableSource: NativeVideoHandoff.source + "\n" + NetflixPlayerMetadata.source,
+            disableSource: NativeVideoHandoff.disableSource + "\n" + NetflixPlayerMetadata.disableSource,
             store: { isNativeVideoPlayerEnabled = $0 }
         )
     }
@@ -523,7 +526,27 @@ final class NetflixWebSession: NSObject {
     /// Presses play in the modal the sheet is showing. Netflix navigates to
     /// `/watch/<id>` itself from there, which the app already handles.
     func playTitleDetail() {
+        // Hand the system player the name before Netflix navigates: its own
+        // overlay only shows it for the first few seconds of playback, and
+        // the app already knows it from the tile that was tapped.
+        if let detail = titleDetail {
+            supplyPlayerMetadata(
+                title: detail.name,
+                subtitle: detail.facts,
+                artwork: detail.storyArt?.absoluteString ?? ""
+            )
+        }
         pressModalButton("play", dismissing: true)
+    }
+
+    private func supplyPlayerMetadata(title: String, subtitle: String, artwork: String) {
+        guard isNativeVideoPlayerEnabled, let webView = webViewStorage else { return }
+        webView.evaluateJavaScript(
+            NetflixPlayerMetadata.supplySource(title: title, subtitle: subtitle, artwork: artwork),
+            in: nil,
+            in: .defaultClient,
+            completionHandler: nil
+        )
     }
 
     func addTitleDetailToMyList() {

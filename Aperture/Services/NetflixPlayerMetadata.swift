@@ -1,0 +1,330 @@
+import WebKit
+
+/// Tells the visionOS system player what it is playing, and gives it back the
+/// subtitles the handoff costs.
+///
+/// `NativeVideoHandoff` lifts Netflix's `<video>` into AVKit, which is the
+/// only route to Environment docking. What it does not carry across is
+/// everything Netflix draws in HTML around that video: the title, the
+/// subtitles, Skip Intro. The system player therefore arrives blank — no
+/// name, no description, and no captions — which is what this fixes for the
+/// first two.
+///
+/// Three things, all of them re-expressions of what the page already shows:
+///
+/// * **Metadata.** Netflix never sets `navigator.mediaSession.metadata`
+///   (measured: null on a playing watch page), so the player has nothing to
+///   display. The name comes from the app when it started playback and knows
+///   the title already, and otherwise from Netflix's own evidence overlay —
+///   which is only on screen for the first few seconds, so it is captured
+///   early and kept.
+/// * **Transport.** Seeking works: the video reports its whole duration as
+///   seekable (`[0, 4043]` on a 67-minute episode), so scrubbing and skipping
+///   are a matter of the system's controls reaching the element, which is
+///   what the `mediaSession` action handlers are for.
+/// * **Subtitles.** Netflix renders them as HTML in `.player-timedtext`, not
+///   as in-band tracks — a playing watch page reports `textTracks: 0`. A
+///   `MutationObserver` mirrors that text into a real `TextTrack` on the
+///   video, so AVKit renders it. The text is Netflix's own, already on
+///   screen; nothing is fetched and nothing is decoded.
+///
+/// Deliberately **not** used: `netflix.appContext…videoPlayer`, which is
+/// reachable and would hand over the title and position directly. It is a
+/// private API, and this app does not use those.
+enum NetflixPlayerMetadata {
+    static let channel = "apPlayer"
+
+    static var userScript: WKUserScript {
+        WKUserScript(
+            source: source,
+            injectionTime: .atDocumentEnd,
+            forMainFrameOnly: true,
+            in: .defaultClient
+        )
+    }
+
+    nonisolated static let disableSource =
+        "window.__apPlayerInfo && window.__apPlayerInfo.disable(); undefined;"
+
+    /// Pushes what the app knows about the title it just started. Netflix's
+    /// own overlay is a fallback for playback the app did not initiate —
+    /// next-episode, or the billboard's play button.
+    static func supplySource(title: String, subtitle: String, artwork: String) -> String {
+        """
+        window.__apPlayerInfo && window.__apPlayerInfo.supply(
+            \(jsString(title)), \(jsString(subtitle)), \(jsString(artwork))
+        ); undefined;
+        """
+    }
+
+    /// JSON is a JS expression, so this is also the correct way to embed a
+    /// string in one — quotes, backslashes and newlines all handled.
+    private static func jsString(_ value: String) -> String {
+        guard let data = try? JSONEncoder().encode(value),
+              let literal = String(data: data, encoding: .utf8) else { return "\"\"" }
+        return literal
+    }
+
+    nonisolated static let source: String = #"""
+    (function () {
+        'use strict';
+        try {
+            if (window.__apPlayerInfo) { window.__apPlayerInfo.enable(); return; }
+
+            var SUBS = '.player-timedtext';
+
+            var on = false;
+            var timer = null;
+            var video = null;
+            var track = null;
+            var activeCue = null;
+            var observer = null;
+            var lastText = '';
+            var supplied = null;   /* what the app told us */
+            var captured = null;   /* what the page showed at the start */
+            var lastPath = null;
+
+            function isWatch() {
+                var p = location.pathname;
+                return p === '/watch' || p.indexOf('/watch/') === 0;
+            }
+
+            function pickVideo() {
+                var best = null, bestArea = -1;
+                var all = document.getElementsByTagName('video');
+                for (var i = 0; i < all.length; i++) {
+                    var area = (all[i].videoWidth || 0) * (all[i].videoHeight || 0);
+                    if (area > bestArea) { best = all[i]; bestArea = area; }
+                }
+                return best;
+            }
+
+            /* Netflix shows the series name, season and episode over the
+               first few seconds of playback and then takes them away, so
+               this only ever succeeds early — whatever it finds is kept. */
+            function readEvidence() {
+                try {
+                    var se = document.querySelector('[data-uia="evidence-overlay-season-title"]');
+                    var ep = document.querySelector('[data-uia="evidence-overlay-episode-title"]');
+                    if (!se && !ep) { return null; }
+                    /* The name itself has only a hashed class, so it is found
+                       by position: the heading alongside those two. */
+                    var box = (ep || se).parentElement;
+                    var heading = null;
+                    for (var i = 0; i < 4 && box && !heading; i++) {
+                        heading = box.querySelector('h1, h2');
+                        box = box.parentElement;
+                    }
+                    var parts = [];
+                    if (se && se.textContent.trim()) { parts.push(se.textContent.trim()); }
+                    if (ep && ep.textContent.trim()) { parts.push(ep.textContent.trim()); }
+                    return {
+                        title: heading ? heading.textContent.trim() : '',
+                        subtitle: parts.join(' · '),
+                        artwork: ''
+                    };
+                } catch (e) { return null; }
+            }
+
+            function applyMetadata() {
+                try {
+                    if (!navigator.mediaSession || !window.MediaMetadata) { return; }
+                    var info = supplied || captured;
+                    if (!info || !info.title) { return; }
+                    navigator.mediaSession.metadata = new window.MediaMetadata({
+                        title: info.title,
+                        artist: info.subtitle || '',
+                        artwork: info.artwork ? [{ src: info.artwork }] : []
+                    });
+                } catch (e) { /* fail open — the player is just unlabelled */ }
+            }
+
+            /* The element is seekable across its whole duration; these are
+               what let the system's own scrubber and skip buttons reach it. */
+            function wireTransport(v) {
+                try {
+                    var ms = navigator.mediaSession;
+                    if (!ms || !ms.setActionHandler) { return; }
+                    ms.setActionHandler('play', function () { try { v.play(); } catch (e) {} });
+                    ms.setActionHandler('pause', function () { try { v.pause(); } catch (e) {} });
+                    ms.setActionHandler('seekto', function (d) {
+                        try { if (d && typeof d.seekTime === 'number') { v.currentTime = d.seekTime; } }
+                        catch (e) {}
+                    });
+                    ms.setActionHandler('seekbackward', function (d) {
+                        try { v.currentTime = Math.max(0, v.currentTime - ((d && d.seekOffset) || 10)); }
+                        catch (e) {}
+                    });
+                    ms.setActionHandler('seekforward', function (d) {
+                        try {
+                            var end = isFinite(v.duration) ? v.duration : v.currentTime + 10;
+                            v.currentTime = Math.min(end, v.currentTime + ((d && d.seekOffset) || 10));
+                        } catch (e) {}
+                    });
+                } catch (e) { /* fail open */ }
+            }
+
+            /* `textContent` runs the lines together — the markup is nested
+               spans with a <br> between them — so the leaves are collected
+               individually and rejoined with real line breaks. */
+            function subtitleText() {
+                try {
+                    var box = document.querySelector(SUBS);
+                    if (!box) { return ''; }
+                    var lines = [];
+                    var spans = box.querySelectorAll('span');
+                    for (var i = 0; i < spans.length; i++) {
+                        if (spans[i].children.length) { continue; }
+                        var t = (spans[i].textContent || '').trim();
+                        if (t) { lines.push(t); }
+                    }
+                    return lines.join('\n');
+                } catch (e) { return ''; }
+            }
+
+            function ensureTrack(v) {
+                try {
+                    if (track && track.__apVideo === v) { return track; }
+                    track = v.addTextTrack('captions', 'Netflix');
+                    track.mode = 'showing';
+                    track.__apVideo = v;
+                    return track;
+                } catch (e) { return null; }
+            }
+
+            function clearCues() {
+                try {
+                    if (!track || !track.cues) { return; }
+                    for (var i = track.cues.length - 1; i >= 0; i--) {
+                        track.removeCue(track.cues[i]);
+                    }
+                } catch (e) { /* fail open */ }
+                activeCue = null;
+                lastText = '';
+            }
+
+            /* Cues are written at the position they appeared, because Netflix
+               never says how long a line stays up. The open cue is closed the
+               moment the next one arrives, and anything well behind the
+               playhead is dropped so the track cannot grow without end. */
+            function pushSubtitle() {
+                try {
+                    if (!video) { return; }
+                    var text = subtitleText();
+                    if (text === lastText) { return; }
+                    lastText = text;
+
+                    var t = ensureTrack(video);
+                    if (!t) { return; }
+                    var now = video.currentTime;
+
+                    if (activeCue) {
+                        try { if (activeCue.endTime > now) { activeCue.endTime = now; } } catch (e) {}
+                        activeCue = null;
+                    }
+                    if (!text) { return; }
+
+                    var Cue = window.VTTCue || window.TextTrackCue;
+                    if (!Cue) { return; }
+                    var cue = new Cue(now, now + 30, text);
+                    t.addCue(cue);
+                    activeCue = cue;
+
+                    for (var i = t.cues.length - 1; i >= 0; i--) {
+                        if (t.cues[i].endTime < now - 15) { t.removeCue(t.cues[i]); }
+                    }
+                } catch (e) { /* fail open — no captions, same as before */ }
+            }
+
+            function observeSubtitles() {
+                try {
+                    var box = document.querySelector(SUBS);
+                    if (!box || !window.MutationObserver) { return; }
+                    if (observer && observer.__apBox === box) { return; }
+                    if (observer) { observer.disconnect(); }
+                    observer = new MutationObserver(pushSubtitle);
+                    observer.observe(box, { childList: true, subtree: true, characterData: true });
+                    observer.__apBox = box;
+                } catch (e) { /* fail open */ }
+            }
+
+            /* A seek invalidates every cue written against the old position. */
+            function onSeeking() { clearCues(); }
+
+            function untrack() {
+                try {
+                    if (observer) { observer.disconnect(); observer = null; }
+                    if (video) { video.removeEventListener('seeking', onSeeking); }
+                } catch (e) {}
+                video = null;
+                track = null;
+                activeCue = null;
+                lastText = '';
+            }
+
+            function poll() {
+                try {
+                    if (!on) { return; }
+
+                    var path = location.pathname;
+                    if (path !== lastPath) {
+                        lastPath = path;
+                        /* A different title is a different set of everything. */
+                        untrack();
+                        captured = null;
+                        supplied = null;
+                    }
+                    if (!isWatch()) { untrack(); return; }
+
+                    if (!captured) {
+                        captured = readEvidence();
+                        if (captured) { applyMetadata(); }
+                    }
+
+                    var next = pickVideo();
+                    if (next && next !== video) {
+                        untrack();
+                        video = next;
+                        try { video.addEventListener('seeking', onSeeking); } catch (e) {}
+                        wireTransport(video);
+                        applyMetadata();
+                    }
+
+                    observeSubtitles();
+                    pushSubtitle();
+                } catch (e) { /* fail open */ }
+            }
+
+            window.__apPlayerInfo = {
+                enable: function () {
+                    try {
+                        if (on) { return; }
+                        on = true;
+                        lastPath = null;
+                        if (timer === null) { timer = setInterval(poll, 400); }
+                        poll();
+                    } catch (e) { /* fail open */ }
+                },
+                disable: function () {
+                    try {
+                        on = false;
+                        if (timer !== null) { clearInterval(timer); timer = null; }
+                        clearCues();
+                        untrack();
+                    } catch (e) { /* fail open */ }
+                },
+                /* Called from the app when it started playback and already
+                   knows what the title is. */
+                supply: function (title, subtitle, artwork) {
+                    try {
+                        supplied = { title: title, subtitle: subtitle, artwork: artwork };
+                        applyMetadata();
+                    } catch (e) { /* fail open */ }
+                }
+            };
+
+            window.__apPlayerInfo.enable();
+        } catch (e) { /* fail open: the system player is simply unlabelled */ }
+    })();
+    """#
+}
