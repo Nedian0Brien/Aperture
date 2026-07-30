@@ -69,6 +69,16 @@ enum NetflixPageTreatments {
             if (window.__nvTreatments) { window.__nvTreatments.enable(); return; }
 
             var css = [
+                /* The window is the viewport — it must never pan. Netflix's */
+                /* row tracks overflow far past the viewport (a 1568px       */
+                /* window carries a 5024px track) on `overflow: visible`,    */
+                /* which makes the whole document horizontally scrollable.   */
+                /* `clip` stops the pan without turning the element into a   */
+                /* scroll container the way `hidden` would — so vertical     */
+                /* scrolling and any sticky descendant still behave.         */
+                ':root[data-nv-route], :root[data-nv-route] body',
+                '  { overflow-x: clip !important; overscroll-behavior: none !important; }',
+
                 /* Duplicate chrome: the app's tab rail owns navigation.    */
                 /* The sticky top bar overlays the billboard, so hiding it  */
                 /* leaves no hole. The notifications bell goes with it — a  */
@@ -89,6 +99,40 @@ enum NetflixPageTreatments {
                 ':root[data-nv-route] [data-uia="play-video-button"],',
                 ':root[data-nv-route] [data-uia="billboard-more-info"]',
                 '  { cursor: pointer; }',
+
+                /* Netflix's paging arrows are thin full-height strips, sized */
+                /* for a mouse thrown at the edge of the screen. Gaze needs a */
+                /* target it can rest on, so they become round buttons with a */
+                /* real hit area.                                             */
+                /*                                                            */
+                /* They float over the row rather than sitting in its flow:   */
+                /* as flex siblings the enlarged buttons took 82px off each   */
+                /* end of the track, and a press meant for the first tile     */
+                /* landed on the button instead — instrumented as presses on  */
+                /* the arrow's own <svg>, with no card under them.            */
+                ':root[data-nv-route] [data-uia="carousel-scroller"]',
+                '  { position: relative !important; }',
+                ':root[data-nv-route] [data-uia="carousel-left-button"] { left: 6px !important; }',
+                ':root[data-nv-route] [data-uia="carousel-right-button"] { right: 6px !important; }',
+                ':root[data-nv-route] [data-uia="carousel-left-button"],',
+                ':root[data-nv-route] [data-uia="carousel-right-button"]',
+                '  { position: absolute !important; z-index: 2 !important;',
+                '    top: 50% !important; transform: translateY(-50%) !important;',
+                '    width: 62px !important; min-width: 62px !important;',
+                '    height: 62px !important; min-height: 62px !important;',
+                '    border-radius: 50% !important; padding: 0 !important;',
+                '    background: rgba(44, 44, 48, 0.55) !important;',
+                '    -webkit-backdrop-filter: blur(24px) saturate(180%) !important;',
+                '    backdrop-filter: blur(24px) saturate(180%) !important;',
+                '    border: 1px solid rgba(255, 255, 255, 0.22) !important;',
+                '    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.38) !important;',
+                '    opacity: 1 !important;',
+                '    transition: background 140ms ease-out, filter 140ms ease-out !important; }',
+                /* :active is the pinch — the only press signal the page gets. */
+                ':root[data-nv-route] [data-uia="carousel-left-button"]:active,',
+                ':root[data-nv-route] [data-uia="carousel-right-button"]:active',
+                '  { background: rgba(88, 88, 94, 0.72) !important;',
+                '    filter: brightness(1.25) !important; }',
 
                 /* :active fires on pinch (gaze never reaches the page), so */
                 /* this is real press feedback, not a hover effect.         */
