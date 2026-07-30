@@ -8,8 +8,8 @@ import WebKit
 ///   keeps a `data-nv-route` attribute on `<html>` in sync with Netflix's
 ///   SPA route. All hiding is pure CSS (`display: none`); no Netflix DOM is
 ///   removed or rewritten, and no Netflix JS is patched — the only Netflix
-///   code ever invoked is `.click()` on a row's own visible paging arrow
-///   (see the row-gesture bullet below).
+///   code ever invoked is `.click()` on its own hidden header nav link, to
+///   drive a section switch through Netflix's router (see `navigate`).
 /// * Fail open: if Netflix renames a class, the selector stops matching and
 ///   the page renders exactly as it does today. Every JS block is wrapped in
 ///   try/catch; a thrown error degrades to current behavior.
@@ -37,12 +37,13 @@ import WebKit
 ///   script for future loads and disables the live page instantly —
 ///   including removal of every gesture listener.
 ///
-/// Selector provenance: cookieless fetches of netflix.com only return the
-/// marketing/login DOM, so signed-in selectors come from Netflix's
-/// long-stable member UI structure (`.pinning-header` top bar,
-/// `.tabbed-primary-navigation` link row, `.member-footer`, `.title-card`
-/// et al. — the same hooks years of Netflix userstyles rely on). If any of
-/// them drift, the treatment silently degrades — never breaks.
+/// Selector provenance: read off the signed-in member UI directly. Netflix
+/// has since moved that UI to hashed CSS-in-JS class names, so the stable
+/// hooks are now its `data-uia` automation attributes (`nav[data-uia=
+/// "navigation"]`, `carousel-row-section-N`, `standard-card` …) plus the few
+/// legacy names that survived (`.mainView`, `.member-footer`). Because every
+/// treatment fails open, a hook Netflix retires goes silently inert rather
+/// than breaking.
 enum NetflixPageTreatments {
     /// UserDefaults key for the kill switch. Registered `true` at session
     /// init; Settings exposes it as "Streamlined Web View".
@@ -69,33 +70,36 @@ enum NetflixPageTreatments {
 
             var css = [
                 /* Duplicate chrome: the app's tab rail owns navigation.    */
-                /* The fixed top bar overlays the billboard, so hiding it   */
+                /* The sticky top bar overlays the billboard, so hiding it  */
                 /* leaves no hole. The notifications bell goes with it — a  */
                 /* deliberate trade; the account ornament owns profile.     */
-                ':root[data-nv-route="browse"] .pinning-header { display: none !important; }',
-
-                /* /search keeps its header — the search input lives there  */
-                /* and is the only way to type a query. Hide only the       */
-                /* duplicate nav links and logo.                            */
-                ':root[data-nv-route="search"] .pinning-header .tabbed-primary-navigation,',
-                ':root[data-nv-route="search"] .pinning-header .logo { display: none !important; }',
+                ':root[data-nv-route] nav[data-uia="navigation"] { display: none !important; }',
 
                 /* Corporate footer under the browse rows reads "website".  */
                 ':root[data-nv-route="browse"] .member-footer { display: none !important; }',
 
                 /* visionOS derives system gaze-highlight regions from      */
                 /* interactive elements including cursor:pointer targets.   */
-                /* Cards are anchors already; this guarantees div/span      */
-                /* controls (carousel handles, jawbone buttons) qualify.    */
-                ':root[data-nv-route] .title-card, :root[data-nv-route] .title-card *,',
-                ':root[data-nv-route] .slider-refocus, :root[data-nv-route] .boxart-container,',
-                ':root[data-nv-route] .handle, :root[data-nv-route] [data-uia*="title-card"]',
+                /* Cards are anchors already; this guarantees the carousel  */
+                /* buttons and their inner glyphs qualify too.              */
+                ':root[data-nv-route] [data-uia="carousel-left-button"],',
+                ':root[data-nv-route] [data-uia="carousel-right-button"],',
+                ':root[data-nv-route] [data-uia="carousel-left-button"] *,',
+                ':root[data-nv-route] [data-uia="carousel-right-button"] *,',
+                ':root[data-nv-route] [data-uia="play-video-button"],',
+                ':root[data-nv-route] [data-uia="billboard-more-info"]',
                 '  { cursor: pointer; }',
 
                 /* :active fires on pinch (gaze never reaches the page), so */
                 /* this is real press feedback, not a hover effect.         */
-                ':root[data-nv-route] .title-card { transition: transform 120ms ease-out; }',
-                ':root[data-nv-route] .title-card:active { transform: scale(0.97); }',
+                ':root[data-nv-route] [data-uia="standard-card"],',
+                ':root[data-nv-route] [data-uia="ranked-card"],',
+                ':root[data-nv-route] [data-uia="progress-card"]',
+                '  { transition: transform 120ms ease-out; }',
+                ':root[data-nv-route] [data-uia="standard-card"]:active,',
+                ':root[data-nv-route] [data-uia="ranked-card"]:active,',
+                ':root[data-nv-route] [data-uia="progress-card"]:active',
+                '  { transform: scale(0.97); }',
 
                 /* Browser tells: web scrollbars on inner scrollers, blue   */
                 /* selection, light form controls, drag-select while        */
@@ -103,7 +107,11 @@ enum NetflixPageTreatments {
                 ':root:not([data-nv-off]) ::-webkit-scrollbar { width: 0 !important; height: 0 !important; }',
                 ':root:not([data-nv-off]) ::selection { background: rgba(229, 9, 20, 0.35); }',
                 ':root[data-nv-route] { color-scheme: dark; }',
-                ':root[data-nv-route] .lolomoRow, :root[data-nv-route] .slider, :root[data-nv-route] .title-card',
+                ':root[data-nv-route] [data-uia^="carousel-row-section"],',
+                ':root[data-nv-route] [data-uia="carousel-scroller"],',
+                ':root[data-nv-route] [data-uia="standard-card"],',
+                ':root[data-nv-route] [data-uia="ranked-card"],',
+                ':root[data-nv-route] [data-uia="progress-card"]',
                 '  { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }',
 
                 /* The system drags any image or link out of the window   */
@@ -358,8 +366,10 @@ enum NetflixPageTreatments {
                     try {
                         if (root.hasAttribute('data-nv-off')) { return false; }
                         if (typeof path !== 'string' || path.charAt(0) !== '/') { return false; }
-                        var links = document.querySelectorAll(
-                            '.pinning-header a[href], .tabbed-primary-navigation a[href]');
+                        /* The nav is display:none by the CSS above, but it */
+                        /* stays in the DOM — clicking its link still runs  */
+                        /* Netflix's router, which is the whole point.      */
+                        var links = document.querySelectorAll('nav[data-uia="navigation"] a[href]');
                         for (var i = 0; i < links.length; i++) {
                             var href = (links[i].getAttribute('href') || '').split('?')[0];
                             if (href === path) {
