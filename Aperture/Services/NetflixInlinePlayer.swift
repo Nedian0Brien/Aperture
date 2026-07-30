@@ -27,9 +27,14 @@ import WebKit
 /// it that the handoff loses: subtitles, Skip Intro, Next Episode. Nothing has
 /// to be mirrored because nothing was taken away.
 enum NetflixInlinePlayer {
-    /// UserDefaults key for the switch. Registered `true` — this is the
-    /// default way to watch, because working transport beats Environment
-    /// docking for most viewing.
+    /// UserDefaults key for the switch. Registered **`false`**.
+    ///
+    /// Keeping the video in the page is what makes the app's transport
+    /// possible, and it is also what forfeits docking into a system
+    /// Environment — that only happens once the video is presented
+    /// fullscreen. Environments are the point of this app, so the handoff
+    /// stays the default and this is the alternative for anyone who would
+    /// rather scrub than dock.
     nonisolated static let defaultsKey = "web.appPlayerControls"
 
     static let channel = "apInline"

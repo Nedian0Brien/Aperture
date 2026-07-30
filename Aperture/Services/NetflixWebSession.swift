@@ -29,7 +29,7 @@ final class NetflixWebSession: NSObject {
     }
     /// What the page says about playback, for the app's own transport.
     private(set) var playerState = NetflixInlinePlayer.State()
-    private(set) var isAppPlayerControlsEnabled = true
+    private(set) var isAppPlayerControlsEnabled = false
     /// True once the handoff has finished one way or the other — the system
     /// player took over, or the viewer left it. The app covers the web view
     /// until then, so Netflix's own player is never what they see first.
@@ -97,7 +97,7 @@ final class NetflixWebSession: NSObject {
             // Netflix still believed it was showing. See the type.
             NetflixRowScrolling.defaultsKey: false,
             NetflixCatalogReader.defaultsKey: true,
-            NetflixInlinePlayer.defaultsKey: true
+            NetflixInlinePlayer.defaultsKey: false
         ])
         // Row scrolling shipped switched on for a while before the page-index
         // desync came to light. A stored preference survives a change of
