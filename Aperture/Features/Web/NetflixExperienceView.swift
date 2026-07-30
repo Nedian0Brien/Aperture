@@ -276,6 +276,15 @@ private struct NetflixWebContentView: View {
     /// Covers the page while the reader works, so the viewer never sees the
     /// web catalogue appear and then get replaced a few seconds later. Drops
     /// away for good once the reader has had its go, whatever it found.
+    /// Playback has started but the system player has not taken over yet.
+    /// Only while the handoff is switched on — with it off, Netflix's player
+    /// *is* the player and covering it would leave a black window.
+    private var isWaitingForSystemPlayer: Bool {
+        session.isNativeVideoPlayerEnabled
+            && session.isWatching
+            && session.isSystemPlayerUp == false
+    }
+
     private var isWaitingForCatalogue: Bool {
         wantsNativeRows
             && session.catalogue == nil
@@ -320,6 +329,17 @@ private struct NetflixWebContentView: View {
             if isWaitingForCatalogue {
                 NativeCatalogLoadingView()
                     .transition(.opacity.animation(.easeInOut(duration: 0.25)))
+            }
+
+            // Netflix's own player must never be what the viewer sees. The
+            // page puts up a cover of its own, but only once the injected
+            // script notices the route — the web view is already on screen by
+            // then. This has no such gap: it goes up the moment the app knows
+            // playback started, and comes down when the page reports that the
+            // system player has actually taken over.
+            if isWaitingForSystemPlayer {
+                NativePlayerHandoffView()
+                    .transition(.opacity.animation(.easeInOut(duration: 0.2)))
             }
 
             if session.isLoading, session.hasCommittedContent {

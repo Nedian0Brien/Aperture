@@ -21,6 +21,13 @@ final class NetflixWebSession: NSObject {
     @ObservationIgnored private lazy var titleBridge = NetflixTitleBridge { [weak self] request in
         self?.handleTitleRequest(request)
     }
+    @ObservationIgnored private lazy var playerBridge = NetflixPlayerBridge { [weak self] phase in
+        self?.isSystemPlayerUp = (phase == .fullscreen)
+    }
+    /// True once the system player has actually taken over. The app holds a
+    /// cover over the web view until then, so Netflix's own player is never
+    /// what the viewer sees first.
+    private(set) var isSystemPlayerUp = false
 #if DEBUG
     @ObservationIgnored private let diagnostics = NetflixDiagnostics()
 #endif
@@ -140,6 +147,11 @@ final class NetflixWebSession: NSObject {
             titleBridge,
             contentWorld: .defaultClient,
             name: NetflixTitlePresentation.channel
+        )
+        configuration.userContentController.add(
+            playerBridge,
+            contentWorld: .defaultClient,
+            name: NetflixPlayerMetadata.channel
         )
         addUserScripts(to: configuration.userContentController)
 
@@ -684,6 +696,10 @@ final class NetflixWebSession: NSObject {
         // overwrite the last good restoration point.
         if isLoading == false {
             persistCurrentURLIfSafe()
+        }
+        // Leaving a watch route means the next playback starts covered again.
+        if isWatching == false, isSystemPlayerUp {
+            isSystemPlayerUp = false
         }
         scheduleCatalogueReadIfNeeded()
     }

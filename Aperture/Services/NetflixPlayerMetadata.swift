@@ -175,8 +175,11 @@ enum NetflixPlayerMetadata {
                     var spans = box.querySelectorAll('span');
                     for (var i = 0; i < spans.length; i++) {
                         if (spans[i].children.length) { continue; }
-                        var t = (spans[i].textContent || '').trim();
-                        if (t) { lines.push(t); }
+                        var t = (spans[i].textContent || '').replace(/\s+/g, ' ').trim();
+                        /* Netflix repeats a line across nested spans on some
+                           renders; the same text twice in a row reads as a
+                           doubled, squashed caption. */
+                        if (t && lines[lines.length - 1] !== t) { lines.push(t); }
                     }
                     return lines.join('\n');
                 } catch (e) { return ''; }
@@ -227,6 +230,17 @@ enum NetflixPlayerMetadata {
                     var Cue = window.VTTCue || window.TextTrackCue;
                     if (!Cue) { return; }
                     var cue = new Cue(now, now + 30, text);
+                    /* Left to its defaults the cue is laid out against the
+                       whole frame and comes out cramped and stretched. These
+                       are WebVTT's own defaults for a subtitle: centred, near
+                       the bottom, and not spanning the full width. */
+                    try {
+                        cue.snapToLines = false;
+                        cue.line = 90;
+                        cue.align = 'center';
+                        cue.position = 50;
+                        cue.size = 80;
+                    } catch (e) { /* older cue implementations ignore these */ }
                     t.addCue(cue);
                     activeCue = cue;
 
@@ -327,4 +341,38 @@ enum NetflixPlayerMetadata {
         } catch (e) { /* fail open: the system player is simply unlabelled */ }
     })();
     """#
+}
+
+/// Receives the handoff's progress so the app can hold a cover over the web
+/// view until the system player is actually up.
+///
+/// The page has its own cover, but it can only go on once the injected script
+/// notices the route, and the web view is on screen before that. A native
+/// cover has no such gap — it goes up the moment the app knows playback
+/// started.
+@MainActor
+final class NetflixPlayerBridge: NSObject, WKScriptMessageHandler {
+    enum Phase: String, Sendable {
+        /// The system player took over; the cover can come down.
+        case fullscreen
+        /// The viewer left it. The page is what they are looking at again.
+        case left
+    }
+
+    private let onPhase: (Phase) -> Void
+
+    init(onPhase: @escaping (Phase) -> Void) {
+        self.onPhase = onPhase
+        super.init()
+    }
+
+    func userContentController(
+        _ userContentController: WKUserContentController,
+        didReceive message: WKScriptMessage
+    ) {
+        guard let payload = message.body as? [String: Any],
+              let raw = payload["phase"] as? String,
+              let phase = Phase(rawValue: raw) else { return }
+        onPhase(phase)
+    }
 }

@@ -341,3 +341,22 @@ struct NativeCatalogLoadingView: View {
     }
 }
 
+
+/// Holds the window while playback moves from Netflix's player to the
+/// system's.
+///
+/// The handoff cannot be instant — `webkitEnterFullscreen` is a no-op until
+/// the video reports its duration and a seekable range — so without this the
+/// viewer watches Netflix's web player appear and then be replaced. Black
+/// rather than a material: the system player is about to fill the window, and
+/// anything lighter would flash.
+struct NativePlayerHandoffView: View {
+    var body: some View {
+        ZStack {
+            Rectangle().fill(.black)
+            ProgressView()
+                .controlSize(.large)
+        }
+        .ignoresSafeArea()
+    }
+}

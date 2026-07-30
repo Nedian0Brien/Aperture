@@ -67,6 +67,19 @@ enum NativeVideoHandoff {
                 return best;
             }
 
+            /* AVKit builds its transport from what the element can say about
+               its timeline at the moment it takes over. Handing it a video
+               that does not yet know its duration, or reports no seekable
+               range, gets a player with a dead scrubber and dead skip
+               buttons — which is what entering as early as possible bought.
+               Waiting for both costs a moment, and the cover hides it. */
+            function hasTimeline() {
+                try {
+                    if (!isFinite(video.duration) || video.duration <= 0) { return false; }
+                    return video.seekable && video.seekable.length > 0;
+                } catch (e) { return false; }
+            }
+
             function enter() {
                 try {
                     if (!on || settled || !video) { return false; }
@@ -75,9 +88,20 @@ enum NativeVideoHandoff {
                        call is a guaranteed no-op, so we wait and retry.  */
                     if (!video.webkitSupportsFullscreen) { return false; }
                     if (typeof video.webkitEnterFullscreen !== 'function') { return false; }
+                    if (!hasTimeline()) { return false; }
                     video.webkitEnterFullscreen();
                     return true;
                 } catch (e) { return false; }
+            }
+
+            /* The app puts its own cover over the web view while this works,
+               and needs to know when to take it away. */
+            function report(phase) {
+                try {
+                    var h = window.webkit && window.webkit.messageHandlers
+                        && window.webkit.messageHandlers.apPlayer;
+                    if (h) { h.postMessage({ phase: phase }); }
+                } catch (e) { /* fail open */ }
             }
 
             /* WebKit can refuse a scripted fullscreen outside a user
@@ -161,6 +185,7 @@ enum NativeVideoHandoff {
                 settled = true;
                 disarmGesture();
                 uncover();
+                report('fullscreen');
             }
 
             function onEnd() {
@@ -170,6 +195,7 @@ enum NativeVideoHandoff {
                 settled = true;
                 disarmGesture();
                 uncover();
+                report('left');
             }
 
             function untrack() {
