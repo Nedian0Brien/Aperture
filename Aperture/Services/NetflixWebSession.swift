@@ -25,6 +25,7 @@ final class NetflixWebSession: NSObject {
     @ObservationIgnored private var webViewObservations: [NSKeyValueObservation] = []
     private var pendingURL: URL?
     private(set) var isPageTreatmentsEnabled = true
+    private(set) var isNativeVideoPlayerEnabled = true
     private var didRequestStart = false
     private var didStart = false
     private var consecutiveProcessTerminations = 0
@@ -47,8 +48,12 @@ final class NetflixWebSession: NSObject {
 
         super.init()
 
-        defaults.register(defaults: [NetflixPageTreatments.defaultsKey: true])
+        defaults.register(defaults: [
+            NetflixPageTreatments.defaultsKey: true,
+            NativeVideoHandoff.defaultsKey: true
+        ])
         isPageTreatmentsEnabled = defaults.bool(forKey: NetflixPageTreatments.defaultsKey)
+        isNativeVideoPlayerEnabled = defaults.bool(forKey: NativeVideoHandoff.defaultsKey)
     }
 
     /// Creates the single long-lived web view at SwiftUI's UIKit creation
@@ -148,6 +153,9 @@ final class NetflixWebSession: NSObject {
         if isPageTreatmentsEnabled {
             controller.addUserScript(NetflixPageTreatments.userScript)
         }
+        if isNativeVideoPlayerEnabled {
+            controller.addUserScript(NativeVideoHandoff.userScript)
+        }
     }
 
     /// Applies a switch to the live page as well as to future loads: the
@@ -210,6 +218,17 @@ final class NetflixWebSession: NSObject {
             return hooks.map { SelectorHealth(hook: $0, matches: nil) }
         }
         return hooks.map { SelectorHealth(hook: $0, matches: counts[$0.selector] as? Int) }
+    }
+
+    func setNativeVideoPlayerEnabled(_ enabled: Bool) {
+        guard enabled != isNativeVideoPlayerEnabled else { return }
+        setInjection(
+            enabled: enabled,
+            defaultsKey: NativeVideoHandoff.defaultsKey,
+            enableSource: NativeVideoHandoff.source,
+            disableSource: NativeVideoHandoff.disableSource,
+            store: { isNativeVideoPlayerEnabled = $0 }
+        )
     }
 
     /// Netflix is a single-page app: most route changes never touch

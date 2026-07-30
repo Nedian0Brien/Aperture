@@ -21,6 +21,7 @@
 		D1D741446AAAF5C31116DCF1 /* DesignTokens.swift in Sources */ = {isa = PBXBuildFile; fileRef = 996A286E1E52490CB583CA98 /* DesignTokens.swift */; };
 		DE82C054CDC29DD98CEF372D /* NetflixURLPolicyTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A780322E114D7CD33532DEF2 /* NetflixURLPolicyTests.swift */; };
 		EBD9DD2DD90596F9BED2E705 /* NetflixTab.swift in Sources */ = {isa = PBXBuildFile; fileRef = 692FE4D10BD4BE9E1D5F9E8D /* NetflixTab.swift */; };
+		FBC9E69DA07BA6D43565D00D /* NativeVideoHandoff.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2E5DACAB072579C62C858199 /* NativeVideoHandoff.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -36,6 +37,7 @@
 /* Begin PBXFileReference section */
 		0D633A3678F317EE7B53746E /* Aperture.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = Aperture.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		26F1318A3FA68DA9AB5A5CD8 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
+		2E5DACAB072579C62C858199 /* NativeVideoHandoff.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeVideoHandoff.swift; sourceTree = "<group>"; };
 		331F33E54A3B6BCCC2084E9F /* BrandMarkView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrandMarkView.swift; sourceTree = "<group>"; };
 		5B7972A3AA050F8B4A58435E /* PersistentNetflixWebView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PersistentNetflixWebView.swift; sourceTree = "<group>"; };
 		68B73DE8C8E06589117D22A2 /* NetflixExperienceView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NetflixExperienceView.swift; sourceTree = "<group>"; };
@@ -74,6 +76,7 @@
 		07BD3FD9DAF8C3E4AB869138 /* Services */ = {
 			isa = PBXGroup;
 			children = (
+				2E5DACAB072579C62C858199 /* NativeVideoHandoff.swift */,
 				74A57300F0ABAC244D64DAF4 /* NetflixDiagnostics.swift */,
 				B73F830FA308501FE287AA95 /* NetflixPageTreatments.swift */,
 				DD50E1B890399C8A3C919B24 /* NetflixURLPolicy.swift */,
@@ -270,6 +273,7 @@
 				B802731B7DBD26102ABECF70 /* ApertureApp.swift in Sources */,
 				46F33CF937ED4DFCA34DE085 /* BrandMarkView.swift in Sources */,
 				D1D741446AAAF5C31116DCF1 /* DesignTokens.swift in Sources */,
+				FBC9E69DA07BA6D43565D00D /* NativeVideoHandoff.swift in Sources */,
 				A221BE214E905E322CD3712E /* NetflixDestination.swift in Sources */,
 				6CCD4C2E30018B31300D5E62 /* NetflixDiagnostics.swift in Sources */,
 				5674D317FE663883C3FC78F3 /* NetflixExperienceView.swift in Sources */,

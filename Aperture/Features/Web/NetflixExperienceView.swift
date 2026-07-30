@@ -336,6 +336,19 @@ private struct NetflixSettingsView: View {
                     Text("Hides Netflix's duplicate website menu and other browser leftovers on browse pages. Turn off if a page ever looks wrong.")
                 }
 
+                Section {
+                    Toggle(
+                        "Native Video Player",
+                        systemImage: "play.rectangle.on.rectangle",
+                        isOn: Binding(
+                            get: { session.isNativeVideoPlayerEnabled },
+                            set: { session.setNativeVideoPlayerEnabled($0) }
+                        )
+                    )
+                } footer: {
+                    Text("Plays titles in the visionOS system player, so playback can dock into an Environment. Netflix draws subtitles, Skip Intro and Next Episode as part of its web page, and those don't appear in the system player — turn this off to get them back.")
+                }
+
                 Section("Troubleshooting") {
                     NavigationLink {
                         WebCompatibilityView()
