@@ -57,3 +57,7 @@ service-account*.json
 
 # Claude Code session cache
 .claude/
+
+# Session handoff notes. Local only — they record this machine's device
+# UDIDs and development team, and origin is public.
+HANDOFF.md
