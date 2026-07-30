@@ -107,17 +107,59 @@ enum NativeVideoHandoff {
                 } catch (e) { /* fail open */ }
             }
 
+            /* The handoff cannot be instant: webkitEnterFullscreen is a
+               no-op until the video reports metadata, so Netflix's own
+               player is on screen for the second or two in between. That
+               reads as the web player opening and the real one arriving
+               late. Covering the page until the system player takes over
+               turns it into one transition instead of two.
+
+               The style is this script's own rather than the page
+               treatments', so turning those off cannot leave the handoff
+               covering a page it can no longer uncover. An attribute
+               rather than inline styles, so one removal always undoes it
+               completely. */
+            var COVER = 'data-ap-handoff';
+
+            function installCoverStyle() {
+                try {
+                    if (document.getElementById('ap-handoff-style')) { return; }
+                    var style = document.createElement('style');
+                    style.id = 'ap-handoff-style';
+                    style.textContent =
+                        ':root[' + COVER + '] body { visibility: hidden !important; }' +
+                        ':root[' + COVER + '] { background: #000 !important; }';
+                    (document.head || document.documentElement).appendChild(style);
+                } catch (e) { /* fail open — the web player just shows */ }
+            }
+
+            function cover() {
+                try {
+                    if (!on || settled) { return; }
+                    installCoverStyle();
+                    document.documentElement.setAttribute(COVER, '');
+                } catch (e) { /* fail open */ }
+            }
+
+            function uncover() {
+                try { document.documentElement.removeAttribute(COVER); }
+                catch (e) { /* fail open */ }
+            }
+
             function onBegin() {
                 /* The system player is up; stop trying. */
                 settled = true;
                 disarmGesture();
+                uncover();
             }
 
             function onEnd() {
                 /* The viewer pinched Done. Respect it — never yank them
-                   back — until they navigate to a different title.      */
+                   back — until they navigate to a different title. The page
+                   has to come back with them.                           */
                 settled = true;
                 disarmGesture();
+                uncover();
             }
 
             function untrack() {
@@ -159,9 +201,15 @@ enum NativeVideoHandoff {
                         /* A different title is a fresh decision. */
                         settled = false;
                         untrack();
+                        uncover();
                     }
 
-                    if (!isWatch()) { untrack(); return; }
+                    if (!isWatch()) { untrack(); uncover(); return; }
+
+                    /* Hide the page from the moment a watch route appears,
+                       not from when the video is found — the web player is
+                       already drawing by then. */
+                    cover();
 
                     track(pickVideo());
                     if (!video || settled) { return; }
@@ -185,6 +233,7 @@ enum NativeVideoHandoff {
                         on = false;
                         if (timer !== null) { clearInterval(timer); timer = null; }
                         untrack();
+                        uncover();
                     } catch (e) { /* fail open */ }
                 }
             };

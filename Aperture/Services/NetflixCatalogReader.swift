@@ -276,17 +276,26 @@ enum NetflixCatalogReader {
 
     /// What a title's detail sheet draws. Read out of Netflix's own modal,
     /// which is opened in the page but never shown.
+    /// Mirrors what Netflix's own modal shows, in its order: a wide story-art
+    /// hero with the title logo and controls over it, then two columns —
+    /// facts and synopsis on the left, cast and genres on the right.
     struct TitleDetail: Identifiable, Sendable, Codable {
         let id: String
         let name: String
-        let artwork: URL?
+        /// The modal's wide hero art, falling back to the tile's artwork.
+        let storyArt: URL?
+        /// Netflix renders the title as artwork rather than text.
+        let titleLogo: URL?
         /// Year, kind, quality, maturity rating — whatever Netflix listed,
         /// already joined, because the pieces vary by title.
         let facts: String
+        /// "오늘 시리즈 순위 1위" and the like. Often absent.
+        let supplemental: String
         let synopsis: String
         let genres: String
         let cast: String
         let hasPlay: Bool
+        let hasMyList: Bool
     }
 
     /// Opens Netflix's preview modal in the page and reads it, without ever
@@ -356,13 +365,23 @@ enum NetflixCatalogReader {
             if (!modal) { return JSON.stringify({ ok: false, reason: 'modal never appeared' }); }
 
             var syn = modal.querySelector('[data-uia="preview-modal-synopsis"]');
+            var supp = modal.querySelector('[data-uia="dp-supplemental-message"]');
+            /* The hero's two images are the only pieces here identified by
+               class rather than data-uia. Both names are Netflix's own rather
+               than hashed, and a miss only costs the sheet its artwork. */
+            var art = modal.querySelector('img[class*="storyArt"]');
+            var logo = modal.querySelector('img[class*="titleTreatment"]');
             return JSON.stringify({
                 ok: true,
+                storyArt: art ? (art.currentSrc || art.getAttribute('src') || null) : null,
+                titleLogo: logo ? (logo.currentSrc || logo.getAttribute('src') || null) : null,
                 facts: facts(modal),
+                supplemental: supp ? text(supp) : '',
                 synopsis: syn ? text(syn) : '',
                 genres: tag(modal, 'previewModal--tags-genre'),
                 cast: tag(modal, 'previewModal--tags-person'),
-                hasPlay: !!modal.querySelector('[data-uia="play-button"]')
+                hasPlay: !!modal.querySelector('[data-uia="play-button"]'),
+                hasMyList: !!modal.querySelector('[data-uia="add-to-my-list"]')
             });
         } catch (e) {
             return JSON.stringify({ ok: false, reason: String(e) });
@@ -377,9 +396,11 @@ enum NetflixCatalogReader {
         'use strict';
         try {
             var modal = document.querySelector('[data-uia="modal-motion-container-DETAIL_MODAL"]');
-            var play = modal ? modal.querySelector('[data-uia="play-button"]') : null;
-            if (!play) { return false; }
-            play.click();
+            if (!modal) { return false; }
+            var sel = which === 'play' ? '[data-uia="play-button"]' : '[data-uia="add-to-my-list"]';
+            var button = modal.querySelector(sel);
+            if (!button) { return false; }
+            button.click();
             return true;
         } catch (e) { return false; }
     })();

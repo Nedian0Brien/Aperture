@@ -481,11 +481,15 @@ final class NetflixWebSession: NSObject {
             )
             struct Read: Decodable {
                 let ok: Bool
+                let storyArt: String?
+                let titleLogo: String?
                 let facts: String?
+                let supplemental: String?
                 let synopsis: String?
                 let genres: String?
                 let cast: String?
                 let hasPlay: Bool?
+                let hasMyList: Bool?
             }
             guard let json = result as? String,
                   let data = json.data(using: .utf8),
@@ -502,12 +506,15 @@ final class NetflixWebSession: NSObject {
             titleDetail = NetflixCatalogReader.TitleDetail(
                 id: tile.jbv,
                 name: tile.title,
-                artwork: tile.artwork,
+                storyArt: read.storyArt.flatMap(URL.init(string:)) ?? tile.artwork,
+                titleLogo: read.titleLogo.flatMap(URL.init(string:)),
                 facts: read.facts ?? "",
+                supplemental: read.supplemental ?? "",
                 synopsis: read.synopsis ?? "",
                 genres: read.genres ?? "",
                 cast: read.cast ?? "",
-                hasPlay: read.hasPlay ?? false
+                hasPlay: read.hasPlay ?? false,
+                hasMyList: read.hasMyList ?? false
             )
             catalogLog("read detail for \(tile.jbv)")
         }
@@ -516,12 +523,20 @@ final class NetflixWebSession: NSObject {
     /// Presses play in the modal the sheet is showing. Netflix navigates to
     /// `/watch/<id>` itself from there, which the app already handles.
     func playTitleDetail() {
+        pressModalButton("play", dismissing: true)
+    }
+
+    func addTitleDetailToMyList() {
+        pressModalButton("myList", dismissing: false)
+    }
+
+    private func pressModalButton(_ which: String, dismissing: Bool) {
         guard let webView = webViewStorage else { return }
-        titleDetail = nil
+        if dismissing { titleDetail = nil }
         Task {
             _ = try? await webView.callAsyncJavaScript(
                 NetflixCatalogReader.pressModalPlaySource,
-                arguments: [:],
+                arguments: ["which": which],
                 in: nil,
                 contentWorld: .defaultClient
             )
