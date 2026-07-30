@@ -18,10 +18,12 @@ final class NetflixWebSession: NSObject {
     private static let externalURLSchemes: Set<String> = ["http", "https", "mailto", "itms-apps"]
 
     private let defaults: UserDefaults
+#if DEBUG
+    @ObservationIgnored private let diagnostics = NetflixDiagnostics()
+#endif
     @ObservationIgnored private var webViewStorage: WKWebView?
     @ObservationIgnored private var webViewObservations: [NSKeyValueObservation] = []
     private var pendingURL: URL?
-    @ObservationIgnored private var didAddTreatmentScript = false
     private(set) var isPageTreatmentsEnabled = true
     private var didRequestStart = false
     private var didStart = false
@@ -76,10 +78,20 @@ final class NetflixWebSession: NSObject {
         configuration.preferences.isLookToScrollEnabled = true
         configuration.limitsNavigationsToAppBoundDomains = false
 
-        if isPageTreatmentsEnabled {
-            configuration.userContentController.addUserScript(NetflixPageTreatments.userScript)
-            didAddTreatmentScript = true
-        }
+#if DEBUG
+        // The handler is registered once for the life of the web view; the
+        // script itself goes through addUserScripts so that toggling any
+        // injection — which has to rebuild the whole list — keeps it.
+        // Must name the content world: the two-argument form registers the
+        // handler in the page world, where a script running in
+        // .defaultClient cannot see it.
+        configuration.userContentController.add(
+            diagnostics,
+            contentWorld: .defaultClient,
+            name: NetflixDiagnostics.channel
+        )
+#endif
+        addUserScripts(to: configuration.userContentController)
 
         let webView = WKWebView(frame: .zero, configuration: configuration)
 
@@ -125,24 +137,50 @@ final class NetflixWebSession: NSObject {
         return webView
     }
 
-    func setPageTreatmentsEnabled(_ enabled: Bool) {
-        guard enabled != isPageTreatmentsEnabled else { return }
-        isPageTreatmentsEnabled = enabled
-        defaults.set(enabled, forKey: NetflixPageTreatments.defaultsKey)
+    /// Registers whichever injections the switches currently allow. More
+    /// than one script lives here now, so toggling any single one has to
+    /// rebuild the whole list — `WKUserContentController` can only remove
+    /// all scripts at once, never an individual one.
+    private func addUserScripts(to controller: WKUserContentController) {
+#if DEBUG
+        controller.addUserScript(NetflixDiagnostics.userScript)
+#endif
+        if isPageTreatmentsEnabled {
+            controller.addUserScript(NetflixPageTreatments.userScript)
+        }
+    }
+
+    /// Applies a switch to the live page as well as to future loads: the
+    /// user script list governs the next navigation, the evaluated source
+    /// governs the page already on screen.
+    private func setInjection(
+        enabled: Bool,
+        defaultsKey: String,
+        enableSource: String,
+        disableSource: String,
+        store: (Bool) -> Void
+    ) {
+        store(enabled)
+        defaults.set(enabled, forKey: defaultsKey)
         guard let webView = webViewStorage else { return }
 
-        if enabled {
-            if didAddTreatmentScript == false {
-                webView.configuration.userContentController.addUserScript(NetflixPageTreatments.userScript)
-                didAddTreatmentScript = true
-            }
-            webView.evaluateJavaScript(NetflixPageTreatments.source, in: nil, in: .defaultClient, completionHandler: nil)
-        } else {
-            // Safe while the treatment script is the only one registered.
-            webView.configuration.userContentController.removeAllUserScripts()
-            didAddTreatmentScript = false
-            webView.evaluateJavaScript(NetflixPageTreatments.disableSource, in: nil, in: .defaultClient, completionHandler: nil)
-        }
+        let controller = webView.configuration.userContentController
+        controller.removeAllUserScripts()
+        addUserScripts(to: controller)
+
+        let source = enabled ? enableSource : disableSource
+        webView.evaluateJavaScript(source, in: nil, in: .defaultClient, completionHandler: nil)
+    }
+
+    func setPageTreatmentsEnabled(_ enabled: Bool) {
+        guard enabled != isPageTreatmentsEnabled else { return }
+        setInjection(
+            enabled: enabled,
+            defaultsKey: NetflixPageTreatments.defaultsKey,
+            enableSource: NetflixPageTreatments.source,
+            disableSource: NetflixPageTreatments.disableSource,
+            store: { isPageTreatmentsEnabled = $0 }
+        )
     }
 
     struct SelectorHealth: Sendable, Identifiable {
