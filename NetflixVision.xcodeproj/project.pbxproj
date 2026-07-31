@@ -13,24 +13,16 @@
 		2AB159247AA41A3F2BC8B9A5 /* PersistentNetflixWebView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F0E3E34CE2234EF515D4769F /* PersistentNetflixWebView.swift */; };
 		2DC80A6D6E0B8FA19D1C12A3 /* DesignTokens.swift in Sources */ = {isa = PBXBuildFile; fileRef = 349418A92FDCB639F2FEBB6C /* DesignTokens.swift */; };
 		3CA7A5B6A74EC75BA252298A /* NetflixPageTreatments.swift in Sources */ = {isa = PBXBuildFile; fileRef = 54D50387579F5BC24BD4A4BA /* NetflixPageTreatments.swift */; };
+		429214A0DB3ED228B023C819 /* NetflixURLPolicy.swift in Sources */ = {isa = PBXBuildFile; fileRef = 49CBCACADCC71B78497B7C90 /* NetflixURLPolicy.swift */; };
 		45AFB0932C5CD9DB39450D10 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = D6832431856E433EC7938D99 /* Assets.xcassets */; };
 		5AA92C9BCD3D573166BA1657 /* RootView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2E8279D81B1B7DE17763D6A9 /* RootView.swift */; };
 		796F50AC90364721A67243A2 /* NetflixExperienceView.swift in Sources */ = {isa = PBXBuildFile; fileRef = EAB45D73507825C1F7E0F03F /* NetflixExperienceView.swift */; };
 		AA623D7E28FC11D68F3B47DA /* NetflixWebSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1BE94F234DB348E79772F78 /* NetflixWebSession.swift */; };
 		ABE73994FACF75197293DC59 /* NetflixTab.swift in Sources */ = {isa = PBXBuildFile; fileRef = 83D02BCD7F8AABCE079272FC /* NetflixTab.swift */; };
+		BE7093EFC876471BE5A252EF /* NetflixDestination.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6134F54AB21077D1B67F2D96 /* NetflixDestination.swift */; };
 		C4A72AC8E522659F8728EBF1 /* NetflixURLPolicyTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = CD0080DA7FBFE6E031DB42D1 /* NetflixURLPolicyTests.swift */; };
 		D12ECBC4624F9AB0B9A34990 /* NetflixVisionApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 80091A0148982BE922300355 /* NetflixVisionApp.swift */; };
 /* End PBXBuildFile section */
-
-/* Begin PBXContainerItemProxy section */
-		CD9F3FE7B489D8B93B02F5AC /* PBXContainerItemProxy */ = {
-			isa = PBXContainerItemProxy;
-			containerPortal = D83FF52BB0D6F634F51E1E0E /* Project object */;
-			proxyType = 1;
-			remoteGlobalIDString = D5317AF5B3D008CD68F8F0BF;
-			remoteInfo = NetflixVision;
-		};
-/* End PBXContainerItemProxy section */
 
 /* Begin PBXFileReference section */
 		21F680B2593A1388EECE3495 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
@@ -127,18 +119,10 @@
 			path = Models;
 			sourceTree = "<group>";
 		};
-		AB1DCF17580EB9A21CB42707 /* Persistence */ = {
-			isa = PBXGroup;
-			children = (
-			);
-			path = Persistence;
-			sourceTree = "<group>";
-		};
 		B9F6D07B0E9DF6D6BDCA1A2F /* Core */ = {
 			isa = PBXGroup;
 			children = (
 				C3611DCB125758F22A6F6AD4 /* Design */,
-				AB1DCF17580EB9A21CB42707 /* Persistence */,
 			);
 			path = Core;
 			sourceTree = "<group>";
@@ -173,17 +157,9 @@
 		E4E5FBCD368ED54E76CF06FD /* NetflixVisionTests */ = {
 			isa = PBXGroup;
 			children = (
-				FCF4B3BDAC59EDA9F28FC8A2 /* Fixtures */,
 				510D09B80B96115AB621E4C2 /* Services */,
 			);
 			path = NetflixVisionTests;
-			sourceTree = "<group>";
-		};
-		FCF4B3BDAC59EDA9F28FC8A2 /* Fixtures */ = {
-			isa = PBXGroup;
-			children = (
-			);
-			path = Fixtures;
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
@@ -198,7 +174,6 @@
 			buildRules = (
 			);
 			dependencies = (
-				652F494D67A627F481AA7EF2 /* PBXTargetDependency */,
 			);
 			name = NetflixVisionTests;
 			packageProductDependencies = (
@@ -280,6 +255,8 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				BE7093EFC876471BE5A252EF /* NetflixDestination.swift in Sources */,
+				429214A0DB3ED228B023C819 /* NetflixURLPolicy.swift in Sources */,
 				C4A72AC8E522659F8728EBF1 /* NetflixURLPolicyTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -303,14 +280,6 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXSourcesBuildPhase section */
-
-/* Begin PBXTargetDependency section */
-		652F494D67A627F481AA7EF2 /* PBXTargetDependency */ = {
-			isa = PBXTargetDependency;
-			target = D5317AF5B3D008CD68F8F0BF /* NetflixVision */;
-			targetProxy = CD9F3FE7B489D8B93B02F5AC /* PBXContainerItemProxy */;
-		};
-/* End PBXTargetDependency section */
 
 /* Begin XCBuildConfiguration section */
 		0F10D165A2987C04AD09639B /* Release */ = {
@@ -501,7 +470,6 @@
 				PRODUCT_BUNDLE_IDENTIFIER = com.supersimpleapps.netflixvision.tests;
 				SDKROOT = xros;
 				TARGETED_DEVICE_FAMILY = 7;
-				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/NetflixVision.app/NetflixVision";
 			};
 			name = Debug;
 		};
@@ -518,7 +486,6 @@
 				PRODUCT_BUNDLE_IDENTIFIER = com.supersimpleapps.netflixvision.tests;
 				SDKROOT = xros;
 				TARGETED_DEVICE_FAMILY = 7;
-				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/NetflixVision.app/NetflixVision";
 			};
 			name = Release;
 		};

@@ -56,13 +56,18 @@ targets:
   NetflixVisionTests:
     type: bundle.unit-test
     platform: visionOS
+    # Deliberately hostless: no `dependencies: - target: NetflixVision`.
+    # XcodeGen derives TEST_HOST from a dependency on an application target (and
+    # Xcode then derives BUNDLE_LOADER from TEST_HOST), which forces every
+    # `xcodebuild test` to install and launch the app on the simulator. These are
+    # pure Foundation assertions over URL/routing logic, so the app-under-test
+    # sources are compiled directly into the bundle instead of `@testable import`ed.
+    # Add a source file here when a new pure-logic type needs coverage.
     sources:
       - path: NetflixVisionTests
-    dependencies:
-      - target: NetflixVision
+      - path: NetflixVision/Services/NetflixURLPolicy.swift
+      - path: NetflixVision/Models/NetflixDestination.swift
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.supersimpleapps.netflixvision.tests
         GENERATE_INFOPLIST_FILE: YES
-        TEST_HOST: "$(BUILT_PRODUCTS_DIR)/NetflixVision.app/NetflixVision"
-        BUNDLE_LOADER: "$(TEST_HOST)"
