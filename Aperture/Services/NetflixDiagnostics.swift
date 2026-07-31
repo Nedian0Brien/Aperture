@@ -445,6 +445,60 @@ final class NetflixDiagnostics: NSObject, WKScriptMessageHandler {
                 } catch (e) {}
             }, 250);
 
+            /* What a double tap on the picture actually delivers.
+               Blocking `dblclick` at document capture did not stop Netflix
+               leaving fullscreen, and there are three explanations that a
+               guess cannot separate: the event never fires and Netflix counts
+               taps itself; it fires but Netflix registered its own capture
+               listener on document before ours, so ours runs too late; or it
+               is not Netflix at all and visionOS owns the gesture.
+
+               So this listens on `window` — one hop earlier in capture than
+               document, which is also where a block would have to move if the
+               answer is the second one — and prints the order of everything
+               against the moment fullscreen actually ends. */
+            function describe(node) {
+                try {
+                    if (!node || !node.tagName) { return '?'; }
+                    var uia = node.getAttribute && node.getAttribute('data-uia');
+                    return node.tagName.toLowerCase() + (uia ? '[' + uia + ']' : '');
+                } catch (e) { return '?'; }
+            }
+
+            var inputT0 = 0;
+            function watchInput(e) {
+                try {
+                    if (location.pathname.indexOf('/watch') !== 0) { return; }
+                    var now = Date.now();
+                    if (!inputT0 || now - inputT0 > 3000) { inputT0 = now; }
+                    post({
+                        phase: 'watchInput',
+                        ev: e.type,
+                        ms: now - inputT0,
+                        trusted: e.isTrusted ? 1 : 0,
+                        detail: e.detail === undefined ? -1 : e.detail,
+                        target: describe(e.target),
+                        fs: document.fullscreenElement ? 1 : 0
+                    });
+                } catch (e2) {}
+            }
+
+            var WATCHED = ['pointerdown', 'pointerup', 'click', 'dblclick',
+                           'touchstart', 'touchend'];
+            for (var wi = 0; wi < WATCHED.length; wi++) {
+                window.addEventListener(WATCHED[wi], watchInput, true);
+            }
+            document.addEventListener('fullscreenchange', function () {
+                try {
+                    post({
+                        phase: 'watchInput',
+                        ev: 'fullscreenchange',
+                        ms: inputT0 ? (Date.now() - inputT0) : -1,
+                        fs: document.fullscreenElement ? 1 : 0
+                    });
+                } catch (e) {}
+            }, true);
+
             post({ phase: 'ready', path: location.pathname });
         } catch (e) {}
     })();

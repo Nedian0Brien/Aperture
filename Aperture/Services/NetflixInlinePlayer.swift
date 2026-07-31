@@ -69,6 +69,11 @@ enum NetflixInlinePlayer {
         var duration: Double = 0
         var isPaused = true
         var isSeekable = false
+        /// True while the page is fullscreen. The app's overlay cannot be
+        /// seen there, so the controls step aside and Netflix's own take
+        /// over — proven by a probe: a marker in the window's own hierarchy
+        /// disappears the moment the web view goes fullscreen.
+        var isFullscreen = false
 
         init() {}
 
@@ -79,6 +84,7 @@ enum NetflixInlinePlayer {
             self.duration = duration
             self.isPaused = payload["paused"] as? Bool ?? true
             self.isSeekable = payload["seekable"] as? Bool ?? false
+            self.isFullscreen = payload["fullscreen"] as? Bool ?? false
         }
 
         var hasTimeline: Bool { duration > 0 && duration.isFinite }
@@ -122,7 +128,8 @@ enum NetflixInlinePlayer {
                         currentTime: video.currentTime || 0,
                         duration: isFinite(video.duration) ? video.duration : 0,
                         paused: !!video.paused,
-                        seekable: !!(video.seekable && video.seekable.length)
+                        seekable: !!(video.seekable && video.seekable.length),
+                        fullscreen: !!document.fullscreenElement
                     });
                 } catch (e) { /* fail open */ }
             }

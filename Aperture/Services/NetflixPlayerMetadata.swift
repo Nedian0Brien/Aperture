@@ -1,32 +1,35 @@
 import WebKit
 
-/// Tells the visionOS system player what it is playing, and gives it back the
-/// subtitles the handoff costs.
+/// Tells the system what is playing, and keeps subtitles alive across the trip
+/// into an Environment.
 ///
-/// `NativeVideoHandoff` lifts Netflix's `<video>` into AVKit, which is the
-/// only route to Environment docking. What it does not carry across is
-/// everything Netflix draws in HTML around that video: the title, the
-/// subtitles, Skip Intro. The system player therefore arrives blank — no
-/// name, no description, and no captions — which is what this fixes for the
-/// first two.
-///
-/// Three things, all of them re-expressions of what the page already shows:
+/// Netflix says almost nothing about itself to the platform. Three things,
+/// all of them re-expressions of what the page is already showing:
 ///
 /// * **Metadata.** Netflix never sets `navigator.mediaSession.metadata`
-///   (measured: null on a playing watch page), so the player has nothing to
-///   display. The name comes from the app when it started playback and knows
-///   the title already, and otherwise from Netflix's own evidence overlay —
-///   which is only on screen for the first few seconds, so it is captured
-///   early and kept.
-/// * **Transport.** Seeking works: the video reports its whole duration as
-///   seekable (`[0, 4043]` on a 67-minute episode), so scrubbing and skipping
-///   are a matter of the system's controls reaching the element, which is
-///   what the `mediaSession` action handlers are for.
+///   (measured: null on a playing watch page), so Now Playing and Control
+///   Center have nothing to display. The name comes from the app when it
+///   started playback and knows the title already, and otherwise from
+///   Netflix's own evidence overlay — which is only on screen for the first
+///   few seconds, so it is captured early and kept.
+/// * **Position.** Netflix does not report this either, so anything the
+///   platform draws from a timeline had nothing to draw from. `setPositionState`
+///   fills it in.
 /// * **Subtitles.** Netflix renders them as HTML in `.player-timedtext`, not
 ///   as in-band tracks — a playing watch page reports `textTracks: 0`. A
 ///   `MutationObserver` mirrors that text into a real `TextTrack` on the
-///   video, so AVKit renders it. The text is Netflix's own, already on
-///   screen; nothing is fetched and nothing is decoded.
+///   video, which is the form that survives being docked into an Environment.
+///   The text is Netflix's own, already on screen; nothing is fetched and
+///   nothing is decoded.
+///
+/// **What this does not buy.** The transport handlers and the position state
+/// do not give the visionOS fullscreen player a working scrubber, and were
+/// measured not to: the clock moved and the timeline stayed dead. That player
+/// is LinearMediaKit, it reads the element through `PlaybackSessionModel`
+/// rather than through Media Session, and WebKit zeroes what it is shown for
+/// this domain on purpose. `NetflixFullscreen` carries the full chain. The
+/// handlers stay because Now Playing and Control Center are a different
+/// pipe and do honour them.
 ///
 /// Deliberately **not** used: `netflix.appContext…videoPlayer`, which is
 /// reachable and would hand over the title and position directly. It is a
@@ -168,6 +171,29 @@ enum NetflixPlayerMetadata {
                 } catch (e) { return null; }
             }
 
+            /* Telling the system *what* is playing was only half of it. It
+               was never told *where* playback had got to, so anything the
+               platform draws from a timeline — the fullscreen scrubber, Now
+               Playing, Control Center — had nothing to draw from. Netflix
+               does not set this either.
+
+               Reported every tick rather than once: position moves, and a
+               stale one is worse than none. */
+            function applyPosition() {
+                try {
+                    if (!video || !navigator.mediaSession) { return; }
+                    navigator.mediaSession.playbackState = video.paused ? 'paused' : 'playing';
+                    if (typeof navigator.mediaSession.setPositionState !== 'function') { return; }
+                    if (!isFinite(video.duration) || video.duration <= 0) { return; }
+                    navigator.mediaSession.setPositionState({
+                        duration: video.duration,
+                        playbackRate: video.playbackRate || 1,
+                        /* Clamped: a position past duration throws. */
+                        position: Math.max(0, Math.min(video.duration, video.currentTime || 0))
+                    });
+                } catch (e) { /* fail open — the player is just unlabelled */ }
+            }
+
             function applyMetadata() {
                 try {
                     if (!navigator.mediaSession || !window.MediaMetadata) { return; }
@@ -227,12 +253,35 @@ enum NetflixPlayerMetadata {
                 } catch (e) { return ''; }
             }
 
+            /* Exactly one set of subtitles has to be on screen. The mirrored
+               track is the one that survives docking into an Environment —
+               the system lifts the <video> and leaves the page behind — so
+               Netflix's own overlay is hidden and the track does the work in
+               both states. Removing the style restores it. */
+            function hideNetflixSubtitles() {
+                try {
+                    if (document.getElementById('ap-subs-style')) { return; }
+                    var style = document.createElement('style');
+                    style.id = 'ap-subs-style';
+                    style.textContent = SUBS + ' { visibility: hidden !important; }';
+                    (document.head || document.documentElement).appendChild(style);
+                } catch (e) { /* fail open — two sets is better than none */ }
+            }
+
+            function showNetflixSubtitles() {
+                try {
+                    var style = document.getElementById('ap-subs-style');
+                    if (style && style.parentNode) { style.parentNode.removeChild(style); }
+                } catch (e) { /* fail open */ }
+            }
+
             function ensureTrack(v) {
                 try {
                     if (track && track.__apVideo === v) { return track; }
                     track = v.addTextTrack('captions', 'Netflix');
                     track.mode = 'showing';
                     track.__apVideo = v;
+                    hideNetflixSubtitles();
                     return track;
                 } catch (e) { return null; }
             }
@@ -352,7 +401,7 @@ enum NetflixPlayerMetadata {
                         captured = null;
                         supplied = null;
                     }
-                    if (!isWatch()) { untrack(); return; }
+                    if (!isWatch()) { untrack(); showNetflixSubtitles(); return; }
 
                     if (!captured) {
                         captured = readEvidence();
@@ -376,6 +425,7 @@ enum NetflixPlayerMetadata {
                         ensureTrack(video);
                     }
 
+                    applyPosition();
                     observeSubtitles();
                     pushSubtitle();
                 } catch (e) { /* fail open */ }
@@ -397,6 +447,7 @@ enum NetflixPlayerMetadata {
                         if (timer !== null) { clearInterval(timer); timer = null; }
                         clearCues();
                         untrack();
+                        showNetflixSubtitles();
                     } catch (e) { /* fail open */ }
                 },
                 /* Called from the app when it started playback and already

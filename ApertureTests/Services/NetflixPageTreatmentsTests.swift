@@ -138,36 +138,81 @@ struct NetflixRowScrollingTests {
     @Test("row scrolling has its own kill switch")
     func rowScrollingHasOwnSwitch() {
         #expect(NetflixRowScrolling.defaultsKey != NetflixPageTreatments.defaultsKey)
-        #expect(NetflixRowScrolling.defaultsKey != NativeVideoHandoff.defaultsKey)
+        #expect(NetflixRowScrolling.defaultsKey != NetflixInlinePlayer.defaultsKey)
     }
 }
 
-@Suite("Native video handoff")
-struct NativeVideoHandoffTests {
-    /// The handoff must stay scoped to watch pages: firing it on browse
-    /// would throw billboard trailers and hover previews into the system
-    /// player.
-    @Test("handoff is limited to watch routes")
-    func handoffIsWatchOnly() {
-        #expect(NativeVideoHandoff.source.contains("'/watch'"))
-        #expect(NativeVideoHandoff.source.contains("/watch/"))
+@Suite("Fullscreen")
+struct NetflixFullscreenTests {
+    /// Element fullscreen, not video fullscreen. `webkitEnterFullscreen` hands
+    /// the element to AVKit, which takes Netflix's UI with it and then will
+    /// not scrub what it was given — WebKit disables seeking for this domain
+    /// outright, so no amount of telling it where playback is helps. Asserted
+    /// as an absence because the route was tried, measured, and closed.
+    @Test("fullscreen goes through the element, never through AVKit")
+    func usesElementFullscreen() {
+        #expect(NetflixFullscreen.source.contains("requestFullscreen"))
+        #expect(NetflixFullscreen.source.contains("control-fullscreen-enter"))
+        #expect(NetflixFullscreen.source.contains("webkitEnterFullscreen") == false)
     }
 
-    @Test("handoff uses the WebKit fullscreen entry point")
-    func handoffUsesWebKitFullscreen() {
-        #expect(NativeVideoHandoff.source.contains("webkitEnterFullscreen"))
-        #expect(NativeVideoHandoff.source.contains("webkitSupportsFullscreen"))
+    /// Play is pressed on a browse route, before Netflix has navigated and
+    /// before its player exists. The document is the one element that is
+    /// already there and survives the trip, so the entry point taken at that
+    /// moment must not be the one that hunts for a player.
+    @Test("the press-time entry point takes the document")
+    func documentEntryDoesNotHuntForAPlayer() {
+        #expect(NetflixFullscreen.source.contains("enterDocument"))
+        #expect(NetflixFullscreen.enterDocumentSource.contains("enterDocument"))
+        #expect(NetflixFullscreen.enterSource.contains("enterDocument") == false)
     }
 
-    /// Leaving the system player is a decision the viewer made; the script
-    /// must not drag them back into it.
-    @Test("handoff respects the viewer leaving fullscreen")
-    func handoffRespectsExit() {
-        #expect(NativeVideoHandoff.source.contains("webkitendfullscreen"))
+    /// Leaving fullscreen is leaving the player, so it has to stop the video
+    /// as well as unwind the route — audio outliving the picture is the worst
+    /// version of this.
+    @Test("leaving stops playback and unwinds the route")
+    func leavingStopsPlayback() {
+        #expect(NetflixFullscreen.source.contains("fullscreenchange"))
+        #expect(NetflixFullscreen.source.contains("pause()"))
+        #expect(NetflixFullscreen.source.contains("history.back()"))
+    }
+}
+
+@Suite("In-page transport")
+struct NetflixPlayerControlsTests {
+    /// The layer is drawn in the page because that is the only surface that
+    /// survives fullscreen — WebKit presents it outside the app's window.
+    /// Scoped to watch routes, or it would mount over browse.
+    @Test("the layer is limited to watch routes")
+    func layerIsWatchOnly() {
+        #expect(NetflixPlayerControls.source.contains("'/watch'"))
+        #expect(NetflixPlayerControls.source.contains("/watch/"))
     }
 
-    @Test("handoff has its own kill switch, separate from page treatments")
-    func handoffHasOwnSwitch() {
-        #expect(NativeVideoHandoff.defaultsKey != NetflixPageTreatments.defaultsKey)
+    /// Registered on `window`, which is the earliest node in the capture path.
+    /// An earlier version sat on `document` and never fired in time, because
+    /// a listener a hop further out had already run.
+    @Test("surface input is claimed at the window, not the document")
+    func surfaceGuardsSitOnTheWindow() {
+        #expect(NetflixPlayerControls.source.contains("window.addEventListener"))
+        #expect(NetflixPlayerControls.source.contains("dblclick"))
+        #expect(NetflixPlayerControls.source.contains("document.addEventListener") == false)
+    }
+
+    /// The app presses Netflix's own buttons in script, and anything built to
+    /// be pressed has to keep working — Skip Intro and the next-episode card
+    /// are let through by their markup rather than by being named.
+    @Test("scripted presses and real controls are let through")
+    func guardsLetThroughWhatMustWork() {
+        #expect(NetflixPlayerControls.source.contains("isTrusted"))
+        #expect(NetflixPlayerControls.source.contains("role=\"button\""))
+    }
+
+    /// One switch for "the app's transport rather than Netflix's", so the two
+    /// halves of it cannot be turned on independently and disagree.
+    @Test("the layer shares the transport kill switch")
+    func sharesTheTransportSwitch() {
+        #expect(NetflixPlayerControls.defaultsKey == NetflixInlinePlayer.defaultsKey)
+        #expect(NetflixPlayerControls.defaultsKey != NetflixPageTreatments.defaultsKey)
     }
 }

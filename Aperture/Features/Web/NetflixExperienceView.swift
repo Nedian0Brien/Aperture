@@ -58,17 +58,6 @@ struct NetflixExperienceView: View {
         ) {
             searchField
         }
-        // The app's own transport, for playback the system player would not
-        // let you scrub. An ornament rather than an overlay: the video keeps
-        // the whole window, and Netflix's subtitles and Skip Intro stay where
-        // they are.
-        .ornament(
-            visibility: showsPlayerControls ? .visible : .hidden,
-            attachmentAnchor: .scene(.bottom),
-            contentAlignment: .top
-        ) {
-            NativePlayerControlsView()
-        }
         .task {
             session.start()
         }
@@ -183,10 +172,6 @@ struct NetflixExperienceView: View {
         selectedTab == .search && hidesChrome == false
     }
 
-    private var showsPlayerControls: Bool {
-        session.isAppPlayerControlsEnabled && session.isWatching
-    }
-
     private var searchField: some View {
         HStack(spacing: 12) {
             Image(systemName: "magnifyingglass")
@@ -288,16 +273,16 @@ private struct NetflixWebContentView: View {
         nativeCatalogue != nil
     }
 
-    /// Covers the page while the reader works, so the viewer never sees the
-    /// web catalogue appear and then get replaced a few seconds later. Drops
-    /// away for good once the reader has had its go, whatever it found.
-    /// Playback has started but the system player has not taken over yet.
-    /// Only while the handoff is switched on — with it off, Netflix's player
-    /// *is* the player and covering it would leave a black window.
-    private var isWaitingForSystemPlayer: Bool {
-        session.isNativeVideoPlayerEnabled
-            && session.isWatching
-            && session.isHandoffResolved == false
+    /// Playback is fullscreen and fullscreen is presented outside this window,
+    /// so for the length of a viewing the window's job is to show nothing.
+    ///
+    /// It covers the gap on the way in — Netflix takes seconds to reach
+    /// `/watch` and build a player — and the gap on the way out, where the
+    /// route unwinds through the page it is leaving. Every state that raises
+    /// this has a deadline behind it, so a signal that never arrives uncovers
+    /// rather than traps.
+    private var isCoveringPlayback: Bool {
+        session.playbackEntry != .idle
     }
 
     private var isWaitingForCatalogue: Bool {
@@ -323,7 +308,7 @@ private struct NetflixWebContentView: View {
                 // Also hidden while the reader works, or the loading surface
                 // would be a translucent material over a playing trailer and
                 // the motion would show straight through it.
-                .opacity(isNativeVisible || isWaitingForCatalogue ? 0 : 1)
+                .opacity(isNativeVisible || isWaitingForCatalogue || isCoveringPlayback ? 0 : 1)
 
             // The native rows sit *over* the web view rather than replacing
             // it. The vertical sweep the reader drives happens behind this,
@@ -341,20 +326,9 @@ private struct NetflixWebContentView: View {
                 .animation(.easeInOut(duration: 0.25), value: isNativeVisible)
             }
 
-            if isWaitingForCatalogue {
+            if isWaitingForCatalogue || isCoveringPlayback {
                 NativeCatalogLoadingView()
                     .transition(.opacity.animation(.easeInOut(duration: 0.25)))
-            }
-
-            // Netflix's own player must never be what the viewer sees. The
-            // page puts up a cover of its own, but only once the injected
-            // script notices the route — the web view is already on screen by
-            // then. This has no such gap: it goes up the moment the app knows
-            // playback started, and comes down when the page reports that the
-            // system player has actually taken over.
-            if isWaitingForSystemPlayer {
-                NativePlayerHandoffView()
-                    .transition(.opacity.animation(.easeInOut(duration: 0.2)))
             }
 
             if session.isLoading, session.hasCommittedContent {
@@ -514,20 +488,7 @@ private struct NetflixSettingsView: View {
                         )
                     )
                 } footer: {
-                    Text("Plays in the window with the app's own controls, so scrubbing and skipping work — the system player won't let you seek Netflix's stream. Subtitles, Skip Intro and Next Episode stay too. Turn this off to use the system player instead, which can dock into an Environment.")
-                }
-
-                Section {
-                    Toggle(
-                        "Fullscreen for Environments",
-                        systemImage: "play.rectangle.on.rectangle",
-                        isOn: Binding(
-                            get: { session.isNativeVideoPlayerEnabled },
-                            set: { session.setNativeVideoPlayerEnabled($0) }
-                        )
-                    )
-                } footer: {
-                    Text("Takes the player fullscreen when a title starts, so you can tap the mountain button and watch inside an Environment. Netflix's own controls, subtitles, Skip Intro and Next Episode all stay — this puts its player fullscreen rather than replacing it.")
+                    Text("Adds play, skip and a scrubber the app draws itself, instead of reaching for Netflix's own controls in the page. Works alongside Environments.")
                 }
 
                 Section("Troubleshooting") {

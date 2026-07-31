@@ -29,15 +29,34 @@ final class NetflixWebSession: NSObject {
     }
     /// What the page says about playback, for the app's own transport.
     private(set) var playerState = NetflixInlinePlayer.State()
-    private(set) var isAppPlayerControlsEnabled = false
-    /// True once the handoff has finished one way or the other — the system
-    /// player took over, or the viewer left it. The app covers the web view
-    /// until then, so Netflix's own player is never what they see first.
+    private(set) var isAppPlayerControlsEnabled = true
+    /// Where a viewing is in its life.
     ///
-    /// It has to cover "left" as well as "arrived": keying it on the system
-    /// player being *up* meant closing that player put the cover straight
-    /// back, with no way out of it.
-    private(set) var isHandoffResolved = false
+    /// Playback lives in fullscreen and nowhere else, so the window's only job
+    /// during one is to not be seen: everything but `idle` is covered. Each
+    /// other state is given a deadline, because a cover whose release signal
+    /// never arrives is worse than no cover — an earlier one sat over playing
+    /// audio with no way past it.
+    enum PlaybackEntry: Sendable {
+        /// Not watching. The catalogue is the window.
+        case idle
+        /// Play was pressed. Fullscreen has been asked for and the route is on
+        /// its way to `/watch`; neither has landed yet.
+        case entering
+        /// Fullscreen is up on a watch route. Losing it now is the viewer
+        /// saying they are done.
+        case watching
+        /// They said it. Playback is stopping and the route is unwinding.
+        case leaving
+    }
+
+    private(set) var playbackEntry = PlaybackEntry.idle
+    /// What the page last reported through `fullscreenchange`.
+    @ObservationIgnored private var isFullscreenPresented = false
+    /// One retry, for a fullscreen request that did not survive the trip from
+    /// the browse route to `/watch`.
+    @ObservationIgnored private var didRetryPlaybackFullscreen = false
+    @ObservationIgnored private var playbackEntryDeadline = 0
 #if DEBUG
     @ObservationIgnored private let diagnostics = NetflixDiagnostics()
 #endif
@@ -45,7 +64,6 @@ final class NetflixWebSession: NSObject {
     @ObservationIgnored private var webViewObservations: [NSKeyValueObservation] = []
     private var pendingURL: URL?
     private(set) var isPageTreatmentsEnabled = true
-    private(set) var isNativeVideoPlayerEnabled = true
     private(set) var isRowScrollingEnabled = false
     private(set) var isNativeRowsEnabled = true
     /// The catalogue the native browse UI draws. Empty until the first read
@@ -90,14 +108,13 @@ final class NetflixWebSession: NSObject {
 
         defaults.register(defaults: [
             NetflixPageTreatments.defaultsKey: true,
-            NativeVideoHandoff.defaultsKey: true,
             // Off: rebuilding the row as a scroll view moves pixels but not
             // Netflix's page index, and its click handling reads that index —
             // so a tap opened whatever sat in the same slot on the page
             // Netflix still believed it was showing. See the type.
             NetflixRowScrolling.defaultsKey: false,
             NetflixCatalogReader.defaultsKey: true,
-            NetflixInlinePlayer.defaultsKey: false
+            NetflixInlinePlayer.defaultsKey: true
         ])
         // Row scrolling shipped switched on for a while before the page-index
         // desync came to light. A stored preference survives a change of
@@ -109,7 +126,6 @@ final class NetflixWebSession: NSObject {
         }
 
         isPageTreatmentsEnabled = defaults.bool(forKey: NetflixPageTreatments.defaultsKey)
-        isNativeVideoPlayerEnabled = defaults.bool(forKey: NativeVideoHandoff.defaultsKey)
         isRowScrollingEnabled = defaults.bool(forKey: NetflixRowScrolling.defaultsKey)
         isNativeRowsEnabled = defaults.bool(forKey: NetflixCatalogReader.defaultsKey)
         isAppPlayerControlsEnabled = defaults.bool(forKey: NetflixInlinePlayer.defaultsKey)
@@ -234,16 +250,26 @@ final class NetflixWebSession: NSObject {
         if isPageTreatmentsEnabled {
             controller.addUserScript(NetflixPageTreatments.userScript)
         }
-        // The two are alternatives, not layers: one hands the video to the
-        // system player, the other keeps it in the page for the app to drive.
+        // These compose rather than compete. One takes Netflix's player
+        // fullscreen so it can be docked into an Environment; the others draw
+        // the transport over it and report playback state. Making them
+        // exclusive was a mistake from when the fullscreen route was AVKit's,
+        // which really did preclude the other.
         if isAppPlayerControlsEnabled {
             controller.addUserScript(NetflixInlinePlayer.userScript)
-        } else if isNativeVideoPlayerEnabled {
-            controller.addUserScript(NativeVideoHandoff.userScript)
-            // NetflixPlayerMetadata is deliberately not injected any more.
-            // It existed to put back the title and captions AVKit's player
-            // lost; element fullscreen never takes them, and a mirrored
-            // caption track would draw a second copy over Netflix's own.
+            // Drawn inside the page because that is the only surface that
+            // survives fullscreen: WebKit presents it outside our window, so
+            // nothing the app draws can sit over the picture.
+            controller.addUserScript(NetflixPlayerControls.userScript)
+        }
+        do {
+            controller.addUserScript(NetflixFullscreen.userScript)
+            // Needed again, for docking rather than for AVKit. An Environment
+            // lifts the <video> and nothing else, so Netflix's subtitles —
+            // HTML beside the video, not in it — do not come along. Mirroring
+            // them into a real TextTrack attaches them to the element itself,
+            // which is what does travel.
+            controller.addUserScript(NetflixPlayerMetadata.userScript)
         }
         if isRowScrollingEnabled {
             controller.addUserScript(NetflixRowScrolling.userScript)
@@ -360,17 +386,6 @@ final class NetflixWebSession: NSObject {
             return hooks.map { SelectorHealth(hook: $0, matches: nil) }
         }
         return hooks.map { SelectorHealth(hook: $0, matches: counts[$0.selector] as? Int) }
-    }
-
-    func setNativeVideoPlayerEnabled(_ enabled: Bool) {
-        guard enabled != isNativeVideoPlayerEnabled else { return }
-        setInjection(
-            enabled: enabled,
-            defaultsKey: NativeVideoHandoff.defaultsKey,
-            enableSource: NativeVideoHandoff.source + "\n" + NetflixPlayerMetadata.source,
-            disableSource: NativeVideoHandoff.disableSource + "\n" + NetflixPlayerMetadata.disableSource,
-            store: { isNativeVideoPlayerEnabled = $0 }
-        )
     }
 
 #if DEBUG
@@ -560,15 +575,69 @@ final class NetflixWebSession: NSObject {
     private func handlePlayerPhase(_ phase: NetflixPlayerBridge.Phase) {
         switch phase {
         case .fullscreen:
-            isHandoffResolved = true
+            isFullscreenPresented = true
+            advancePlaybackEntry()
 #if DEBUG
             scheduleSeekProbe()
 #endif
         case .left:
-            // Either way the handoff is over and the cover has done its job.
-            isHandoffResolved = true
+            isFullscreenPresented = false
+            advancePlaybackEntry()
         case .report(let detail):
             catalogLog("player: \(detail)")
+        }
+    }
+
+    /// Moves the viewing along from the only two facts that define it: whether
+    /// fullscreen is up, and whether the route is a watch route. Called from
+    /// both, since either can arrive first — fullscreen is asked for on the
+    /// browse route, before Netflix has navigated anywhere.
+    private func advancePlaybackEntry() {
+        switch playbackEntry {
+        case .idle:
+            break
+
+        case .entering:
+            if isFullscreenPresented, isWatching {
+                setPlaybackEntry(.watching, deadline: nil)
+            } else if isWatching, isFullscreenPresented == false,
+                      didRetryPlaybackFullscreen == false {
+                // Asked for on `/browse` and lost on the way here. The player
+                // exists now, so ask again: a fresh evaluation carries a fresh
+                // gesture, so this needs nothing from the viewer.
+                didRetryPlaybackFullscreen = true
+                enterFullscreen()
+            }
+
+        case .watching:
+            if isFullscreenPresented == false {
+                setPlaybackEntry(.leaving, deadline: 6)
+                evaluateInPage(NetflixFullscreen.stopWatchingSource)
+            } else if isWatching == false {
+                // Netflix navigated out from under the player by itself.
+                // Nothing left to end.
+                setPlaybackEntry(.idle, deadline: nil)
+            }
+
+        case .leaving:
+            if isWatching == false {
+                setPlaybackEntry(.idle, deadline: nil)
+            }
+        }
+    }
+
+    /// Every state but `idle` hides the window, so every one of them gets a
+    /// way out that does not depend on a signal arriving.
+    private func setPlaybackEntry(_ entry: PlaybackEntry, deadline seconds: Int?) {
+        playbackEntry = entry
+        playbackEntryDeadline += 1
+        guard let seconds else { return }
+        let issued = playbackEntryDeadline
+        Task {
+            try? await Task.sleep(for: .seconds(seconds))
+            guard playbackEntryDeadline == issued, playbackEntry == entry else { return }
+            catalogLog("player: \(entry) timed out; uncovering")
+            playbackEntry = .idle
         }
     }
 
@@ -591,12 +660,21 @@ final class NetflixWebSession: NSObject {
     }
 #endif
 
-    /// Presses play in the modal the sheet is showing. Netflix navigates to
-    /// `/watch/<id>` itself from there, which the app already handles.
+    /// Starts a viewing: fullscreen first, then play.
+    ///
+    /// That order is the whole point. Netflix navigates to `/watch/<id>` and
+    /// builds its player itself, which takes seconds — long enough that asking
+    /// for fullscreen afterwards reads as a second player opening on top of
+    /// the first. Asking before means everything Netflix does happens inside a
+    /// page that is already fullscreen, and the viewer sees one transition.
+    ///
+    /// Fullscreen goes in its own evaluation because the gesture `WKWebView`
+    /// attaches to a script lasts only until that script returns, and
+    /// `requestFullscreen()` has to be reached synchronously within it.
     func playTitleDetail() {
-        // Hand the system player the name before Netflix navigates: its own
-        // overlay only shows it for the first few seconds of playback, and
-        // the app already knows it from the tile that was tapped.
+        // Hand the system the name before Netflix navigates: its own overlay
+        // only shows it for the first few seconds of playback, and the app
+        // already knows it from the tile that was tapped.
         if let detail = titleDetail {
             supplyPlayerMetadata(
                 title: detail.name,
@@ -604,11 +682,14 @@ final class NetflixWebSession: NSObject {
                 artwork: detail.storyArt?.absoluteString ?? ""
             )
         }
+        didRetryPlaybackFullscreen = false
+        setPlaybackEntry(.entering, deadline: 20)
+        evaluateInPage(NetflixFullscreen.enterDocumentSource)
         pressModalButton("play", dismissing: true)
     }
 
     private func supplyPlayerMetadata(title: String, subtitle: String, artwork: String) {
-        guard isNativeVideoPlayerEnabled, let webView = webViewStorage else { return }
+        guard let webView = webViewStorage else { return }
         webView.evaluateJavaScript(
             NetflixPlayerMetadata.supplySource(title: title, subtitle: subtitle, artwork: artwork),
             in: nil,
@@ -715,8 +796,6 @@ final class NetflixWebSession: NSObject {
         }
     }
 
-    // MARK: - The app's own transport
-
     func seekPlayer(to seconds: Double) {
         evaluateInPage(NetflixInlinePlayer.seekSource(to: seconds))
     }
@@ -734,13 +813,26 @@ final class NetflixWebSession: NSObject {
         webView.evaluateJavaScript(source, in: nil, in: .defaultClient, completionHandler: nil)
     }
 
+    /// Enters fullscreen, which is where playback lives and the only route to
+    /// an Environment. Needs nothing from the viewer: `WKWebView` runs app
+    /// script with `forceUserGesture:YES`, so the call carries the activation
+    /// `requestFullscreen()` asks for.
+    func enterFullscreen() {
+        evaluateInPage(NetflixFullscreen.enterSource)
+    }
+
+    /// One switch for "the app's transport, rather than Netflix's" — which is
+    /// two scripts: the state reporter and the layer drawn over the picture.
+    /// Turning it off gives Netflix's own player back exactly as it ships,
+    /// including the taps the layer claims.
     func setAppPlayerControlsEnabled(_ enabled: Bool) {
         guard enabled != isAppPlayerControlsEnabled else { return }
         setInjection(
             enabled: enabled,
             defaultsKey: NetflixInlinePlayer.defaultsKey,
-            enableSource: NetflixInlinePlayer.source,
-            disableSource: NetflixInlinePlayer.disableSource,
+            enableSource: NetflixInlinePlayer.source + "\n" + NetflixPlayerControls.source,
+            disableSource: NetflixInlinePlayer.disableSource + "\n"
+                + NetflixPlayerControls.disableSource,
             store: { isAppPlayerControlsEnabled = $0 }
         )
     }
@@ -783,10 +875,10 @@ final class NetflixWebSession: NSObject {
         if isLoading == false {
             persistCurrentURLIfSafe()
         }
-        // Leaving a watch route means the next playback starts covered again.
-        if isWatching == false, isHandoffResolved {
-            isHandoffResolved = false
-        }
+        // The route is half of what decides where a viewing is: fullscreen is
+        // asked for before Netflix has navigated, so `/watch` arriving is
+        // often the second of the two facts, not the first.
+        advancePlaybackEntry()
         scheduleCatalogueReadIfNeeded()
     }
 
