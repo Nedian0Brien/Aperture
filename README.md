@@ -84,7 +84,9 @@ If Xcode refuses to list a headset that Remote Devices can see, open Safari > De
 Three decisions carry the design:
 
 1. **One web view, many tabs.** Netflix is a single-page app whose cookies and FairPlay session live in one `WKWebView`. Every tab hosts the same instance; switching tabs re-parents it. Navigation state comes from KVO on the web view (delegate callbacks miss `pushState` routing entirely).
-2. **The boundary is honest.** The app never touches credentials, never calls private API, and never reads DRM material. Sign-in happens on Netflix's HTTPS page, where visionOS Password AutoFill can offer your saved netflix.com password. The app can't see it.
+2. **The boundary is honest.** The app never touches credentials and never reads DRM material. Sign-in happens on Netflix's HTTPS page, where visionOS Password AutoFill can offer your saved netflix.com password. The app can't see it.
+
+   It *does* call one undocumented thing: `netflix.appContext…videoPlayer`, the player object Netflix's own page puts on `window`, to seek. This is the same call every Netflix browser extension makes, and it is there because the public route does not work — writing `video.currentTime` goes around Netflix's player, so Netflix never fetches what the playhead moved to and the seek strands. Measured on device, that limits scrubbing to the roughly forty-five seconds already buffered. Nothing else in the app uses it, it fails open, and `ROADMAP.md` records why the line moved.
 3. **Everything injected fails open.** Page treatments are additive CSS with try/catch around every block. A selector miss means the page looks like stock Netflix, not a broken app.
 
 ## Status

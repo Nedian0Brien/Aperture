@@ -1,5 +1,10 @@
 import Foundation
 import Observation
+// For `withAnimation` and `UIImage`. The transport's visibility and the scrub
+// preview are both driven from here — a tap on the picture arrives through the
+// web bridge, not through a gesture SwiftUI saw — so the animation has to be
+// started where the change happens.
+import SwiftUI
 import WebKit
 
 @MainActor
@@ -24,41 +29,147 @@ final class NetflixWebSession: NSObject {
     @ObservationIgnored private lazy var playerBridge = NetflixPlayerBridge { [weak self] phase in
         self?.handlePlayerPhase(phase)
     }
-    @ObservationIgnored private lazy var inlinePlayerBridge = NetflixInlinePlayerBridge { [weak self] state in
-        self?.playerState = state
-    }
+    @ObservationIgnored private lazy var inlinePlayerBridge = NetflixInlinePlayerBridge(
+        onState: { [weak self] state in self?.playerState = state },
+        onSurfaceTap: { [weak self] in self?.toggleTransport() }
+    )
     /// What the page says about playback, for the app's own transport.
     private(set) var playerState = NetflixInlinePlayer.State()
-    private(set) var isAppPlayerControlsEnabled = true
-    /// Where a viewing is in its life.
+
+    /// Which surface the picture is on.
     ///
-    /// Playback lives in fullscreen and nowhere else, so the window's only job
-    /// during one is to not be seen: everything but `idle` is covered. Each
-    /// other state is given a deadline, because a cover whose release signal
-    /// never arrives is worse than no cover — an earlier one sat over playing
-    /// audio with no way past it.
-    enum PlaybackEntry: Sendable {
-        /// Not watching. The catalogue is the window.
-        case idle
-        /// Play was pressed. Fullscreen has been asked for and the route is on
-        /// its way to `/watch`; neither has landed yet.
-        case entering
-        /// Fullscreen is up on a watch route. Losing it now is the viewer
-        /// saying they are done.
-        case watching
-        /// They said it. Playback is stopping and the route is unwinding.
-        case leaving
+    /// There is no state machine here any more, and that is the point. The one
+    /// this replaces existed to reconcile two signals that could arrive in
+    /// either order — fullscreen being up, and the route becoming a watch
+    /// route — and every one of its states needed a deadline, because a window
+    /// covered by a release signal that never arrives is worse than a window
+    /// that was never covered. Playing in the window removes the first signal
+    /// altogether, and with it the reconciliation.
+    enum PlaybackSurface: Sendable {
+        /// The app's own window, with the app's own transport. The default,
+        /// and the only place scrubbing works.
+        case window
+        /// Handed to the system player, which is the one route to docking the
+        /// picture into a visionOS Environment — and which costs the transport
+        /// for as long as it lasts. See `NativeVideoHandoff`.
+        case docked
     }
 
-    private(set) var playbackEntry = PlaybackEntry.idle
-    /// What the page last reported through `fullscreenchange`.
-    @ObservationIgnored private var isFullscreenPresented = false
-    /// One retry, for a fullscreen request that did not survive the trip from
-    /// the browse route to `/watch`.
-    @ObservationIgnored private var didRetryPlaybackFullscreen = false
-    @ObservationIgnored private var playbackEntryDeadline = 0
+    private(set) var playbackSurface = PlaybackSurface.window
+
+    /// What is playing, kept for the card the transport shows beside it.
+    ///
+    /// Held here rather than read from `titleDetail`, which is cleared the
+    /// moment the sheet dismisses — and the sheet dismisses in the same breath
+    /// as play is pressed.
+    struct NowPlaying: Equatable, Sendable {
+        var name: String
+        var facts: String
+        var synopsis: String
+    }
+
+    private(set) var nowPlaying: NowPlaying?
+
+    /// Netflix's own label for the episode, when there is one.
+    private(set) var nowPlayingEpisode: String?
+
+    /// Whether the transport is on screen.
+    ///
+    /// A tap on the picture toggles it and it stands down on its own while
+    /// something is playing — the same bargain every video player makes. It
+    /// stays up while paused, because a paused picture is one the viewer is
+    /// looking at rather than watching.
+    private(set) var isTransportVisible = true
+    @ObservationIgnored private var transportHideToken = 0
+
+    /// Plain assignments. Wrapping these in `withAnimation` did nothing —
+    /// an ornament's `visibility` is not an animatable change, and neither
+    /// `.transition` nor an ambient transaction reaches it. Whatever the
+    /// viewer saw was the system's raw swap.
+    ///
+    /// The motion lives on the ornament's *content* instead, which is the one
+    /// thing that does animate. See `transportChrome` in
+    /// `NetflixExperienceView`.
+    private func toggleTransport() {
+        if isTransportVisible {
+            transportHideToken += 1
+            setTransportVisible(false)
+        } else {
+            revealTransport()
+        }
+    }
+
+    /// The picture steps back whenever the controls come forward, and brightens
+    /// again when they go.
+    private func setTransportVisible(_ visible: Bool) {
+        isTransportVisible = visible
+        evaluateInPage(NetflixInlinePlayer.setDimSource(visible))
+    }
+
+    /// Called by the transport's own controls as well as by a tap: pressing
+    /// something should not be followed by the thing you pressed disappearing.
+    func revealTransport() {
+        setTransportVisible(true)
+        transportHideToken += 1
+        let issued = transportHideToken
+        Task {
+            try? await Task.sleep(for: .seconds(4))
+            guard transportHideToken == issued, isWatching, playerState.isPaused == false else {
+                return
+            }
+            setTransportVisible(false)
+        }
+    }
+
+    /// Netflix's audio and subtitle rows, as last read. Empty until a viewing
+    /// has settled, and empty for good if Netflix's menu cannot be found — the
+    /// native menus simply do not offer anything, and its own control is still
+    /// there behind them.
+    private(set) var tracks = NetflixTrackMenu.Tracks()
+    @ObservationIgnored private var didReadTracksForPath: String?
+
+    /// Cinema dimming, as a control rather than as something that merely
+    /// happens. It is the same gesture as dimming the lights, and dimming the
+    /// lights is a choice.
+    private(set) var isDimmingSurroundings = true
+
+    func setDimmingSurroundings(_ on: Bool) {
+        isDimmingSurroundings = on
+        defaults.set(on, forKey: Self.dimmingKey)
+    }
+
+    /// Whether the app's own theatre is up. Tracked here rather than in the
+    /// view because opening it and dismissing it happen in different places,
+    /// and because the answer has to survive the transport ornament being
+    /// rebuilt underneath it.
+    private(set) var isCinemaOpen = false
+
+    func setCinemaOpen(_ open: Bool) {
+        isCinemaOpen = open
+    }
+
+    private static let dimmingKey = "web.dimSurroundings"
+
+    /// The shape the window should take, when the picture has one to give it.
+    ///
+    /// A window whose aspect ratio matches the video has no black bars in it,
+    /// which is the whole of "full-screen video" as anyone actually means it.
+    /// `nil` whenever there is nothing to match — before the element has
+    /// described itself, and any time a viewing is not on — and the window
+    /// keeps whatever shape the viewer gave it.
+    var videoAspectRatio: Double? {
+        guard isWatching, playerState.hasAspectRatio else { return nil }
+        return playerState.aspectRatio
+    }
+    /// Whether Netflix's player object answered. False means seeks are back to
+    /// the bounded write and the scrubber cannot cross the buffer — worth
+    /// knowing, and worth saying, rather than leaving the viewer to discover it.
+    private(set) var isPlayerAPIAvailable = false
+    @ObservationIgnored private var didCheckPlayerAPIForPath: String?
+
 #if DEBUG
     @ObservationIgnored private let diagnostics = NetflixDiagnostics()
+    @ObservationIgnored private var didRunPlayerAPISurvey = false
 #endif
     @ObservationIgnored private var webViewStorage: WKWebView?
     @ObservationIgnored private var webViewObservations: [NSKeyValueObservation] = []
@@ -114,7 +225,7 @@ final class NetflixWebSession: NSObject {
             // Netflix still believed it was showing. See the type.
             NetflixRowScrolling.defaultsKey: false,
             NetflixCatalogReader.defaultsKey: true,
-            NetflixInlinePlayer.defaultsKey: true
+            Self.dimmingKey: true
         ])
         // Row scrolling shipped switched on for a while before the page-index
         // desync came to light. A stored preference survives a change of
@@ -128,7 +239,7 @@ final class NetflixWebSession: NSObject {
         isPageTreatmentsEnabled = defaults.bool(forKey: NetflixPageTreatments.defaultsKey)
         isRowScrollingEnabled = defaults.bool(forKey: NetflixRowScrolling.defaultsKey)
         isNativeRowsEnabled = defaults.bool(forKey: NetflixCatalogReader.defaultsKey)
-        isAppPlayerControlsEnabled = defaults.bool(forKey: NetflixInlinePlayer.defaultsKey)
+        isDimmingSurroundings = defaults.bool(forKey: Self.dimmingKey)
     }
 
     /// Creates the single long-lived web view at SwiftUI's UIKit creation
@@ -250,27 +361,17 @@ final class NetflixWebSession: NSObject {
         if isPageTreatmentsEnabled {
             controller.addUserScript(NetflixPageTreatments.userScript)
         }
-        // These compose rather than compete. One takes Netflix's player
-        // fullscreen so it can be docked into an Environment; the others draw
-        // the transport over it and report playback state. Making them
-        // exclusive was a mistake from when the fullscreen route was AVKit's,
-        // which really did preclude the other.
-        if isAppPlayerControlsEnabled {
-            controller.addUserScript(NetflixInlinePlayer.userScript)
-            // Drawn inside the page because that is the only surface that
-            // survives fullscreen: WebKit presents it outside our window, so
-            // nothing the app draws can sit over the picture.
-            controller.addUserScript(NetflixPlayerControls.userScript)
-        }
-        do {
-            controller.addUserScript(NetflixFullscreen.userScript)
-            // Needed again, for docking rather than for AVKit. An Environment
-            // lifts the <video> and nothing else, so Netflix's subtitles —
-            // HTML beside the video, not in it — do not come along. Mirroring
-            // them into a real TextTrack attaches them to the element itself,
-            // which is what does travel.
-            controller.addUserScript(NetflixPlayerMetadata.userScript)
-        }
+        // Playback drives the video where it already is and reports back on
+        // it. There is no switch: the alternative it used to have was
+        // Netflix's own player behind a fullscreen the app no longer enters.
+        controller.addUserScript(NetflixInlinePlayer.userScript)
+        // Handing the element to the system player is what docking needs, and
+        // that is a surface the viewer asks for rather than the default.
+        controller.addUserScript(NativeVideoHandoff.userScript)
+        // Metadata always; caption mirroring only once docked, because the
+        // page's own subtitles are on screen until then and two sets is worse
+        // than either.
+        controller.addUserScript(NetflixPlayerMetadata.userScript)
         if isRowScrollingEnabled {
             controller.addUserScript(NetflixRowScrolling.userScript)
         }
@@ -415,6 +516,7 @@ final class NetflixWebSession: NSObject {
     private func catalogLog(_ message: String) {
 #if DEBUG
         fputs("[apCatalog] " + message + "\n", stderr)
+        diagnostics.note("[apCatalog] " + message)
 #endif
     }
 
@@ -574,103 +676,61 @@ final class NetflixWebSession: NSObject {
 
     private func handlePlayerPhase(_ phase: NetflixPlayerBridge.Phase) {
         switch phase {
-        case .fullscreen:
-            isFullscreenPresented = true
-            advancePlaybackEntry()
-#if DEBUG
-            scheduleSeekProbe()
-#endif
-        case .left:
-            isFullscreenPresented = false
-            advancePlaybackEntry()
+        case .docked:
+            playbackSurface = .docked
+            // The system player lifts the <video> and leaves the page behind,
+            // so Netflix's HTML captions do not travel. This is the one place
+            // the mirrored track earns its keep.
+            evaluateInPage(NetflixPlayerMetadata.setCaptionsSource(mirrored: true))
+        case .undocked:
+            playbackSurface = .window
+            evaluateInPage(NetflixPlayerMetadata.setCaptionsSource(mirrored: false))
         case .report(let detail):
             catalogLog("player: \(detail)")
         }
     }
 
-    /// Moves the viewing along from the only two facts that define it: whether
-    /// fullscreen is up, and whether the route is a watch route. Called from
-    /// both, since either can arrive first — fullscreen is asked for on the
-    /// browse route, before Netflix has navigated anywhere.
-    private func advancePlaybackEntry() {
-        switch playbackEntry {
-        case .idle:
-            break
-
-        case .entering:
-            if isFullscreenPresented, isWatching {
-                setPlaybackEntry(.watching, deadline: nil)
-            } else if isWatching, isFullscreenPresented == false,
-                      didRetryPlaybackFullscreen == false {
-                // Asked for on `/browse` and lost on the way here. The player
-                // exists now, so ask again: a fresh evaluation carries a fresh
-                // gesture, so this needs nothing from the viewer.
-                didRetryPlaybackFullscreen = true
-                enterFullscreen()
-            }
-
-        case .watching:
-            if isFullscreenPresented == false {
-                setPlaybackEntry(.leaving, deadline: 6)
-                evaluateInPage(NetflixFullscreen.stopWatchingSource)
-            } else if isWatching == false {
-                // Netflix navigated out from under the player by itself.
-                // Nothing left to end.
-                setPlaybackEntry(.idle, deadline: nil)
-            }
-
-        case .leaving:
-            if isWatching == false {
-                setPlaybackEntry(.idle, deadline: nil)
-            }
-        }
-    }
-
-    /// Every state but `idle` hides the window, so every one of them gets a
-    /// way out that does not depend on a signal arriving.
-    private func setPlaybackEntry(_ entry: PlaybackEntry, deadline seconds: Int?) {
-        playbackEntry = entry
-        playbackEntryDeadline += 1
-        guard let seconds else { return }
-        let issued = playbackEntryDeadline
+    /// Asks once a viewing settles whether Netflix's player object is
+    /// reachable, so a build where it has moved says so in the log rather than
+    /// quietly falling back to a scrubber that cannot cross a minute.
+    private func checkPlayerAPI() {
         Task {
-            try? await Task.sleep(for: .seconds(seconds))
-            guard playbackEntryDeadline == issued, playbackEntry == entry else { return }
-            catalogLog("player: \(entry) timed out; uncovering")
-            playbackEntry = .idle
+            try? await Task.sleep(for: .seconds(5))
+            guard isWatching else { return }
+            let reachable = await runPlayerAPI(NetflixPlayerAPI.probeSource)
+            isPlayerAPIAvailable = reachable
+            await readNowPlayingLabel()
+            catalogLog("player api: \(reachable ? "reachable" : "NOT reachable — seeks are buffer-bound")")
+#if DEBUG
+            await runPlayerAPISurvey()
+#endif
         }
     }
 
 #if DEBUG
-    /// Runs the seek probe a little after the system player takes over, so
-    /// the answer arrives from a real playing title on the real device.
-    /// Five seconds is small enough not to spoil what is being watched.
-    private func scheduleSeekProbe() {
-        Task {
-            try? await Task.sleep(for: .seconds(12))
-            guard let webView = webViewStorage, isWatching else { return }
+    /// Enumerates the player object once per launch. Three guesses about this
+    /// page have been wrong in a row and each cost a device round trip; this
+    /// is what replaces the fourth.
+    private func runPlayerAPISurvey() async {
+        guard didRunPlayerAPISurvey == false, let webView = webViewStorage else { return }
+        didRunPlayerAPISurvey = true
+        for source in [NetflixPlayerAPI.surveySource, NetflixPlayerAPI.shapeSurveySource] {
             let result = try? await webView.callAsyncJavaScript(
-                NetflixPlayerMetadata.seekProbeSource,
+                source,
                 arguments: [:],
                 in: nil,
-                contentWorld: .defaultClient
+                contentWorld: .page
             )
-            catalogLog("player: \((result as? String) ?? "seek probe returned nothing")")
+            catalogLog((result as? String) ?? "player api survey returned nothing")
         }
     }
+
 #endif
 
-    /// Starts a viewing: fullscreen first, then play.
-    ///
-    /// That order is the whole point. Netflix navigates to `/watch/<id>` and
-    /// builds its player itself, which takes seconds — long enough that asking
-    /// for fullscreen afterwards reads as a second player opening on top of
-    /// the first. Asking before means everything Netflix does happens inside a
-    /// page that is already fullscreen, and the viewer sees one transition.
-    ///
-    /// Fullscreen goes in its own evaluation because the gesture `WKWebView`
-    /// attaches to a script lasts only until that script returns, and
-    /// `requestFullscreen()` has to be reached synchronously within it.
+    /// Starts a viewing. Netflix navigates to `/watch/<id>` and builds its
+    /// player; the app's transport appears over it once there is something to
+    /// drive. There is no second player to pass through and no fullscreen
+    /// transition to sequence around, which is what this used to be about.
     func playTitleDetail() {
         // Hand the system the name before Netflix navigates: its own overlay
         // only shows it for the first few seconds of playback, and the app
@@ -681,10 +741,12 @@ final class NetflixWebSession: NSObject {
                 subtitle: detail.facts,
                 artwork: detail.storyArt?.absoluteString ?? ""
             )
+            nowPlaying = NowPlaying(
+                name: detail.name,
+                facts: detail.facts,
+                synopsis: detail.synopsis
+            )
         }
-        didRetryPlaybackFullscreen = false
-        setPlaybackEntry(.entering, deadline: 20)
-        evaluateInPage(NetflixFullscreen.enterDocumentSource)
         pressModalButton("play", dismissing: true)
     }
 
@@ -796,16 +858,251 @@ final class NetflixWebSession: NSObject {
         }
     }
 
+    /// Seeks, preferring Netflix's own player object.
+    ///
+    /// Three rungs, in the order of how well they work:
+    ///
+    /// 1. `player.seek()` — through Netflix's pipeline, so Netflix refills the
+    ///    buffer and the picture follows immediately. Private API; see
+    ///    `NetflixPlayerAPI` for why the app now uses one.
+    /// 2. Pressing Netflix's own scrub bar — same effect, if its chrome is
+    ///    mounted. On device it was not, every time.
+    /// 3. Writing `currentTime` — bounded by what is already fetched, which is
+    ///    about forty-five seconds. Better than a control that does nothing,
+    ///    and not much better.
+    ///
+    /// Rung 1 runs in `WKContentWorld.page`, because `window.netflix` is a
+    /// page-world global and the app's own scripts cannot see it from the
+    /// isolated world they live in.
     func seekPlayer(to seconds: Double) {
-        evaluateInPage(NetflixInlinePlayer.seekSource(to: seconds))
+        Task {
+            if await runPlayerAPI(NetflixPlayerAPI.seekSource(to: seconds)) { return }
+            evaluateInPage(NetflixInlinePlayer.seekSource(to: seconds))
+        }
     }
 
+    /// Computed here rather than in the page: the app already knows where
+    /// playback is, and asking again would be a round trip for a number it is
+    /// holding.
     func nudgePlayer(by seconds: Double) {
-        evaluateInPage(NetflixInlinePlayer.nudgeSource(by: seconds))
+        seekPlayer(to: max(0, playerState.currentTime + seconds))
     }
 
     func togglePlayPause() {
-        evaluateInPage(NetflixInlinePlayer.togglePlaySource)
+        let wasPaused = playerState.isPaused
+        Task {
+            let source = wasPaused ? NetflixPlayerAPI.playSource : NetflixPlayerAPI.pauseSource
+            if await runPlayerAPI(source) { return }
+            evaluateInPage(NetflixInlinePlayer.togglePlaySource)
+        }
+    }
+
+    /// Runs a source against Netflix's player object and reports whether it
+    /// took. Every one of them returns a boolean rather than throwing, so a
+    /// build where Netflix has moved the object simply falls through.
+    @discardableResult
+    private func runPlayerAPI(_ source: String) async -> Bool {
+        guard let webView = webViewStorage else { return false }
+        let result = try? await webView.callAsyncJavaScript(
+            source,
+            arguments: [:],
+            in: nil,
+            contentWorld: .page
+        )
+        return (result as? Bool) ?? false
+    }
+
+    func setPlaybackRate(_ rate: Double) {
+        evaluateInPage(NetflixInlinePlayer.setRateSource(rate))
+    }
+
+    /// Reads Netflix's audio and subtitle tracks off its player object.
+    ///
+    /// A lookup now, not a round trip: the lists are simply there. The version
+    /// this replaces opened Netflix's own popup, scraped it, and closed it
+    /// again, and came back from the device with nothing at all.
+    func refreshTracks() async {
+        guard let webView = webViewStorage, isWatching else { return }
+        let result = try? await webView.callAsyncJavaScript(
+            NetflixPlayerAPI.trackListSource,
+            arguments: [:],
+            in: nil,
+            contentWorld: .page
+        )
+        guard let json = result as? String,
+              let read = NetflixTrackMenu.decode(json: json) else {
+            catalogLog("tracks: nothing read")
+            return
+        }
+        tracks = read
+        catalogLog("tracks: audio \(read.audio.count), subtitles \(read.subtitles.count)")
+    }
+
+    private func schedulePlayerAPICheckIfNeeded() {
+        guard isWatching else {
+            didCheckPlayerAPIForPath = nil
+            isPlayerAPIAvailable = false
+            // Ready for the next viewing rather than however the last one was
+            // left: a transport that starts hidden looks like a broken window.
+            isTransportVisible = true
+            // `nowPlaying` is **not** cleared here. This runs on every KVO
+            // tick, and a route settling from /browse to /watch produces a
+            // run of them while `isWatching` is still false — which wiped the
+            // card the play press had just set, every time. It is only ever
+            // read while a viewing is on, so letting it go stale outside one
+            // costs nothing.
+            return
+        }
+        let path = currentURL?.path ?? ""
+        guard didCheckPlayerAPIForPath != path else { return }
+        didCheckPlayerAPIForPath = path
+        // A new title shows its controls once and then stands down on its own,
+        // the same as it does after a tap.
+        revealTransport()
+        checkPlayerAPI()
+    }
+
+    /// Once per title, a few seconds in. Netflix's menu does not exist until
+    /// its player is built, and reading it means opening and closing it, which
+    /// is not something to do on every KVO tick while a route settles.
+    private func scheduleTrackReadIfNeeded() {
+        guard isWatching else {
+            didReadTracksForPath = nil
+            if tracks.isEmpty == false { tracks = NetflixTrackMenu.Tracks() }
+            return
+        }
+        let path = currentURL?.path ?? ""
+        guard didReadTracksForPath != path else { return }
+        didReadTracksForPath = path
+        Task {
+            try? await Task.sleep(for: .seconds(6))
+            await refreshTracks()
+        }
+    }
+
+    /// Reads the episode label off the player. Reported either way: an
+    /// undocumented call that returns something other than a string should say
+    /// so in the log rather than quietly leave the line blank.
+    private func readNowPlayingLabel() async {
+        guard let webView = webViewStorage else { return }
+        let result = try? await webView.callAsyncJavaScript(
+            NetflixPlayerMetadata.episodeLabelSource,
+            arguments: [:],
+            in: nil,
+            contentWorld: .defaultClient
+        )
+        let label = (result as? String) ?? ""
+        catalogLog("episode label: \(label.isEmpty ? "<empty>" : label)")
+        nowPlayingEpisode = label.isEmpty ? nil : label
+    }
+
+    func selectTrack(kind: NetflixTrackMenu.Kind, id: String) {
+        Task {
+            let applied = await runPlayerAPI(NetflixPlayerAPI.selectTrackSource(kind: kind, id: id))
+            catalogLog("tracks: set \(kind.rawValue) \(applied ? "ok" : "refused")")
+            // Netflix takes a moment to settle on the new track; reading back
+            // is what moves the tick in the menu.
+            try? await Task.sleep(for: .milliseconds(600))
+            await refreshTracks()
+        }
+    }
+
+    // MARK: - Scrub preview
+
+    /// The frame under the scrubber thumb, and which ten-second bucket it is.
+    ///
+    /// Netflix quantises these — asking for 600396ms returns the frame for
+    /// 600000 — so the bucket is the cache key and a drag across a few seconds
+    /// asks for nothing new.
+    private(set) var previewFrame: PreviewFrame?
+
+    /// Decoded here rather than in the view, so a frame that arrives and then
+    /// fails to become an image says so. Those two look identical on screen,
+    /// and the round that chased this could not tell them apart.
+    struct PreviewFrame: Equatable, Sendable {
+        let bucket: Int
+        let image: UIImage
+    }
+
+    @ObservationIgnored private var previewRequestBucket: Int?
+
+    /// How far the scrub thumb is from the transport bar's centre, in points.
+    ///
+    /// The preview follows the thumb, and the two live in different ornaments —
+    /// so there is no shared coordinate space to ask. What they do share is a
+    /// horizontal centre: both hang off `.scene(.bottom)`, which centres them
+    /// on the same point. A distance from that centre is therefore the one
+    /// measurement that means the same thing in both.
+    private(set) var previewOffsetX: CGFloat = 0
+
+    func setPreviewOffset(_ offset: CGFloat) {
+        previewOffsetX = offset
+    }
+
+    /// Netflix's own quantisation, mirrored here so the app can tell whether
+    /// it already has the frame before asking for it.
+    private static func previewBucket(for seconds: Double) -> Int {
+        Int((seconds / 10).rounded(.down))
+    }
+
+    func requestPreviewFrame(at seconds: Double) {
+        // Deliberately **not** gated on `isPlayerAPIAvailable`. That flag is a
+        // diagnostic: it is set five seconds into a viewing so the log can say
+        // whether seeks are going through Netflix's player or falling back.
+        // Using it as a precondition meant a viewer who reached for the
+        // scrubber before those five seconds were up got no preview at all —
+        // measured, and the seek beside it worked the whole time because it
+        // does what this now does: try, and let the answer say why not.
+        guard isWatching else {
+            catalogLog("preview: not watching")
+            return
+        }
+        let bucket = Self.previewBucket(for: seconds)
+        guard previewFrame?.bucket != bucket, previewRequestBucket != bucket else { return }
+        previewRequestBucket = bucket
+        Task {
+            guard let webView = webViewStorage else { return }
+            let result = try? await webView.callAsyncJavaScript(
+                NetflixPlayerAPI.trickPlayFrameSource(atSeconds: seconds),
+                arguments: [:],
+                in: nil,
+                contentWorld: .page
+            )
+            previewRequestBucket = nil
+            guard let json = result as? String,
+                  let frame = NetflixPlayerAPI.FrameResult.decode(json) else {
+                catalogLog("preview: no answer from the page")
+                return
+            }
+            guard frame.ok, let url = frame.url else {
+                catalogLog("preview: refused — \(frame.why ?? "no reason given")")
+                return
+            }
+            guard let comma = url.firstIndex(of: ","),
+                  let data = Data(base64Encoded: String(url[url.index(after: comma)...])),
+                  let image = UIImage(data: data) else {
+                catalogLog("preview: arrived but would not decode — \(frame.about ?? "")")
+                return
+            }
+            catalogLog("preview: bucket \(bucket), \(Int(image.size.width))x\(Int(image.size.height))"
+                + " from \(url.count) chars, \(frame.about ?? "")")
+            previewFrame = PreviewFrame(bucket: bucket, image: image)
+        }
+    }
+
+    func clearPreviewFrame() {
+        previewFrame = nil
+        previewRequestBucket = nil
+    }
+
+    /// Ends the viewing and returns to where it started. Leaves the system
+    /// player first if it has the picture — otherwise the route unwinds
+    /// underneath a player still presented over everything.
+    func stopWatching() {
+        if playbackSurface == .docked {
+            evaluateInPage(NativeVideoHandoff.leaveSource)
+        }
+        evaluateInPage(NetflixInlinePlayer.stopSource)
     }
 
     private func evaluateInPage(_ source: String) {
@@ -813,28 +1110,15 @@ final class NetflixWebSession: NSObject {
         webView.evaluateJavaScript(source, in: nil, in: .defaultClient, completionHandler: nil)
     }
 
-    /// Enters fullscreen, which is where playback lives and the only route to
-    /// an Environment. Needs nothing from the viewer: `WKWebView` runs app
-    /// script with `forceUserGesture:YES`, so the call carries the activation
-    /// `requestFullscreen()` asks for.
-    func enterFullscreen() {
-        evaluateInPage(NetflixFullscreen.enterSource)
-    }
-
-    /// One switch for "the app's transport, rather than Netflix's" — which is
-    /// two scripts: the state reporter and the layer drawn over the picture.
-    /// Turning it off gives Netflix's own player back exactly as it ships,
-    /// including the taps the layer claims.
-    func setAppPlayerControlsEnabled(_ enabled: Bool) {
-        guard enabled != isAppPlayerControlsEnabled else { return }
-        setInjection(
-            enabled: enabled,
-            defaultsKey: NetflixInlinePlayer.defaultsKey,
-            enableSource: NetflixInlinePlayer.source + "\n" + NetflixPlayerControls.source,
-            disableSource: NetflixInlinePlayer.disableSource + "\n"
-                + NetflixPlayerControls.disableSource,
-            store: { isAppPlayerControlsEnabled = $0 }
-        )
+    /// Hands the video to the system player, which is the one route to docking
+    /// it into a visionOS Environment — and which costs the scrubber, the skip
+    /// buttons, Skip Intro and the next-episode card for as long as it lasts.
+    /// A viewer asks for this; nothing does it on their behalf.
+    ///
+    /// Needs nothing from them beyond the press: `WKWebView` runs app script
+    /// with `forceUserGesture:YES`, so the call carries its own activation.
+    func dockIntoEnvironment() {
+        evaluateInPage(NativeVideoHandoff.enterSource)
     }
 
     func setRowScrollingEnabled(_ enabled: Bool) {
@@ -875,10 +1159,14 @@ final class NetflixWebSession: NSObject {
         if isLoading == false {
             persistCurrentURLIfSafe()
         }
-        // The route is half of what decides where a viewing is: fullscreen is
-        // asked for before Netflix has navigated, so `/watch` arriving is
-        // often the second of the two facts, not the first.
-        advancePlaybackEntry()
+        // Leaving the watch route ends any handoff that was up, whether the
+        // viewer left it or Netflix navigated out from under it.
+        if isWatching == false, playbackSurface != .window {
+            playbackSurface = .window
+            evaluateInPage(NetflixPlayerMetadata.setCaptionsSource(mirrored: false))
+        }
+        schedulePlayerAPICheckIfNeeded()
+        scheduleTrackReadIfNeeded()
         scheduleCatalogueReadIfNeeded()
     }
 

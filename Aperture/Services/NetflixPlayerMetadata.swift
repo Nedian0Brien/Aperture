@@ -22,18 +22,49 @@ import WebKit
 ///   The text is Netflix's own, already on screen; nothing is fetched and
 ///   nothing is decoded.
 ///
+/// **How a mirrored cue knows when to end.** It cannot, exactly. Netflix says
+/// only what is on screen now, never for how long, so the end of a cue is
+/// whatever the next observation says — and observations are sampled. A
+/// `MutationObserver` delivers one batched callback per microtask, so a DOM
+/// change of `A → "" → A` arrives as `A → A` with the empty stretch invisible.
+/// The end is therefore inferred, and the design goal is a *bounded* error
+/// rather than an accurate one:
+///
+/// * the open cue is closed the moment an observation shows different text or
+///   no text — the accurate case, and the common one;
+/// * its end time is only ever `GRACE` ahead of the last observation that
+///   still showed it, pushed out in chunks while it stays on screen. Miss a
+///   closing edge entirely and the caption outlives the picture by `GRACE`,
+///   not by however long the next line takes to arrive.
+///
+/// An earlier version compared against the last text seen *before* deciding
+/// whether to close anything, so an identical line arriving twice — which
+/// happens on any re-render, not just on a repeated line — returned early and
+/// left the open cue at its full fallback end. That fallback was thirty
+/// seconds. It is what "the subtitles do not go away" was, and the same guard
+/// dropped a line that genuinely repeated after a gap.
+///
 /// **What this does not buy.** The transport handlers and the position state
 /// do not give the visionOS fullscreen player a working scrubber, and were
 /// measured not to: the clock moved and the timeline stayed dead. That player
 /// is LinearMediaKit, it reads the element through `PlaybackSessionModel`
 /// rather than through Media Session, and WebKit zeroes what it is shown for
-/// this domain on purpose. `NetflixFullscreen` carries the full chain. The
-/// handlers stay because Now Playing and Control Center are a different
-/// pipe and do honour them.
+/// this domain on purpose. `NativeVideoHandoff` carries the full chain, and it
+/// is why docking costs the transport rather than merely relocating it. The
+/// handlers stay because Now Playing and Control Center are a different pipe
+/// and do honour them.
 ///
-/// Deliberately **not** used: `netflix.appContext…videoPlayer`, which is
-/// reachable and would hand over the title and position directly. It is a
-/// private API, and this app does not use those.
+/// **This used to say `netflix.appContext…videoPlayer` was deliberately not
+/// used, because it is a private API and this app did not use those.** That is
+/// no longer true, and the reversal was measured rather than casual: writing
+/// `currentTime` is the only public route to a seek, Netflix treats it as a
+/// fault, and it leaves a scrubber that can cross about twenty seconds.
+/// `NetflixPlayerAPI` carries the whole argument.
+///
+/// It is still not used *here*. The title and position are re-expressions of
+/// what the page is already showing, this reads them off the page, and there
+/// is no reason to reach for an undocumented object for something a public one
+/// answers.
 enum NetflixPlayerMetadata {
     static let channel = "apPlayer"
 
@@ -49,46 +80,43 @@ enum NetflixPlayerMetadata {
     nonisolated static let disableSource =
         "window.__apPlayerInfo && window.__apPlayerInfo.disable(); undefined;"
 
-#if DEBUG
-    /// Asks the page whether the app can seek Netflix's video by writing
-    /// `currentTime`, which is the whole question behind app-drawn transport
-    /// controls.
+    /// Arms or disarms the mirrored caption track.
     ///
-    /// In a desktop browser this tore the video element down every time, three
-    /// attempts out of three — but that browser had an automation channel
-    /// attached, and Netflix reacts to tampering. The app's web view is a
-    /// different proposition, so the answer has to come from the device
-    /// rather than from there.
-    nonisolated static let seekProbeSource: String = #"""
-    return (async function () {
+    /// Off while the picture is in the window, because Netflix's own captions
+    /// are on screen there and two sets is worse than either. On once the
+    /// system player has the video, which is the only state where Netflix's
+    /// are gone — it lifts the `<video>` and leaves the page behind.
+    ///
+    /// The track itself exists either way. Creating it lazily meant the
+    /// handover happened with `tracks=0`, the element gained a caption track
+    /// only after the system player had been built around it, and the captions
+    /// came out mangled. Measured at handover on device.
+    static func setCaptionsSource(mirrored: Bool) -> String {
+        "window.__apPlayerInfo && window.__apPlayerInfo.setCaptions(\(mirrored)); undefined;"
+    }
+
+    /// Netflix's own episode line, read off the overlay it puts up at the
+    /// start of a viewing — "1화", "시즌 1: 3화".
+    ///
+    /// The player object's `getUILabelForSessionId` was tried first and
+    /// returns `"standard"`, which is a description of the label's *kind*
+    /// rather than the episode. This reads the thing Netflix actually shows.
+    ///
+    /// The overlay is hidden by `NetflixInlinePlayer` — with `opacity`, which
+    /// is why its text is still here to read.
+    nonisolated static let episodeLabelSource: String = #"""
+    return (function () {
         'use strict';
-        function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
-        function pick() {
-            var best = null, area = -1;
-            var all = document.getElementsByTagName('video');
-            for (var i = 0; i < all.length; i++) {
-                var a = (all[i].videoWidth || 0) * (all[i].videoHeight || 0);
-                if (a > area) { best = all[i]; area = a; }
-            }
-            return best;
-        }
         try {
-            var v = pick();
-            if (!v || !isFinite(v.duration)) { return 'seek probe: no playable video'; }
-            var before = v.currentTime;
-            var target = Math.min(v.duration - 30, before + 5);
-            v.currentTime = target;
-            await sleep(3000);
-            var now = pick();
-            return 'seek probe: from=' + Math.round(before) +
-                ' target=' + Math.round(target) +
-                ' landed=' + (now ? Math.round(now.currentTime) : 'gone') +
-                ' sameElement=' + (now === v ? 1 : 0) +
-                ' videos=' + document.getElementsByTagName('video').length;
-        } catch (e) { return 'seek probe threw: ' + e; }
+            var parts = [];
+            var season = document.querySelector('[data-uia="evidence-overlay-season-title"]');
+            var episode = document.querySelector('[data-uia="evidence-overlay-episode-title"]');
+            if (season && season.textContent.trim()) { parts.push(season.textContent.trim()); }
+            if (episode && episode.textContent.trim()) { parts.push(episode.textContent.trim()); }
+            return parts.join(' · ');
+        } catch (e) { return ''; }
     })();
     """#
-#endif
 
     /// Pushes what the app knows about the title it just started. Netflix's
     /// own overlay is a fallback for playback the app did not initiate —
@@ -116,15 +144,37 @@ enum NetflixPlayerMetadata {
             if (window.__apPlayerInfo) { window.__apPlayerInfo.enable(); return; }
 
             var SUBS = '.player-timedtext';
+            /* Netflix's own name for one laid-out block of caption. Used to
+               tell a repeated line apart from a repeated block — see
+               `subtitleText`. Absent markup falls back to the whole box. */
+            var SUB_BLOCK = '.player-timedtext-text-container';
+            /* The track is found again by this rather than kept in a variable,
+               because a video element can never give a text track back. */
+            var TRACK_LABEL = 'Netflix';
+
+            /* How far ahead of the last sighting a cue is allowed to end, and
+               how little may be left before that is pushed out again. GRACE is
+               the worst case for a missed closing edge; REFRESH keeps the
+               rewrites down to roughly one a second rather than one a tick. */
+            var GRACE = 1.5;
+            var REFRESH = 0.75;
+            /* Captions need the edges; metadata and position do not. */
+            var CAPTION_MS = 150;
+            var META_MS = 400;
 
             var on = false;
+            /* Whether the mirrored track is the one drawing captions. Off in
+               the window, where Netflix's own are on screen; on once the
+               system player has taken the video and left them behind. */
+            var mirroring = false;
             var timer = null;
+            var captionTimer = null;
             var video = null;
             var track = null;
             var activeCue = null;
             var observer = null;
-            var lastText = '';
             var reported = 0;
+            var dumped = false;
             var supplied = null;   /* what the app told us */
             var captured = null;   /* what the page showed at the start */
             var lastPath = null;
@@ -235,22 +285,66 @@ enum NetflixPlayerMetadata {
             /* `textContent` runs the lines together — the markup is nested
                spans with a <br> between them — so the leaves are collected
                individually and rejoined with real line breaks. */
+            function blockText(root) {
+                var lines = [];
+                var spans = root.querySelectorAll('span');
+                for (var i = 0; i < spans.length; i++) {
+                    /* Leaves only: an ancestor span carries its children's
+                       text as well, and would repeat every line it wraps. */
+                    if (spans[i].children.length) { continue; }
+                    var t = (spans[i].textContent || '').replace(/\s+/g, ' ').trim();
+                    if (t) { lines.push(t); }
+                }
+                return lines.join('\n');
+            }
+
+            /* Duplicates are dropped per *block*, not per line. The rule
+               before this dropped any line identical to the one above it,
+               which does remove the doubled, squashed caption it was written
+               for — and also removes the second half of "- 네 / - 네", where
+               both speakers genuinely say the same thing. Netflix lays each
+               caption out in its own container, so a repeated container is
+               the shape the real problem has and a repeated line inside one
+               is not. Markup without those containers falls back to reading
+               the whole box, which is what always happened before. */
             function subtitleText() {
                 try {
                     var box = document.querySelector(SUBS);
                     if (!box) { return ''; }
-                    var lines = [];
-                    var spans = box.querySelectorAll('span');
-                    for (var i = 0; i < spans.length; i++) {
-                        if (spans[i].children.length) { continue; }
-                        var t = (spans[i].textContent || '').replace(/\s+/g, ' ').trim();
-                        /* Netflix repeats a line across nested spans on some
-                           renders; the same text twice in a row reads as a
-                           doubled, squashed caption. */
-                        if (t && lines[lines.length - 1] !== t) { lines.push(t); }
+                    var blocks = box.querySelectorAll(SUB_BLOCK);
+                    if (!blocks.length) { return blockText(box); }
+                    var kept = [];
+                    for (var i = 0; i < blocks.length; i++) {
+                        var t = blockText(blocks[i]);
+                        if (t && kept.indexOf(t) === -1) { kept.push(t); }
                     }
-                    return lines.join('\n');
+                    return kept.join('\n');
                 } catch (e) { return ''; }
+            }
+
+            /* Two attempts at the squashed caption have now been made from
+               reasoning about markup nobody has looked at. This posts it once
+               per viewing so the third does not have to be a guess.
+
+               Waits for the box to have something in it. The first version
+               fired on the first sighting of the container, which on device
+               was empty, and reported exactly that:
+
+                   timedtext markup blocks=0 html=""
+
+               An empty dump is worse than none — it looks like an answer. */
+            function dumpMarkup(box) {
+                try {
+                    if (dumped || !box) { return; }
+                    if (!(box.innerHTML || '').trim()) { return; }
+                    dumped = true;
+                    var h = window.webkit && window.webkit.messageHandlers
+                        && window.webkit.messageHandlers.apPlayer;
+                    if (!h) { return; }
+                    h.postMessage({ phase: 'report', detail: 'timedtext markup blocks='
+                        + box.querySelectorAll(SUB_BLOCK).length
+                        + ' html=' + JSON.stringify((box.innerHTML || '').slice(0, 600)) });
+                } catch (e) { /* fail open */ }
             }
 
             /* Exactly one set of subtitles has to be on screen. The mirrored
@@ -275,13 +369,32 @@ enum NetflixPlayerMetadata {
                 } catch (e) { /* fail open */ }
             }
 
+            /* There is no `removeTextTrack`: whatever is added to an element
+               stays on it for the element's life. So a second arming of the
+               same video must find the first track rather than add another —
+               two showing tracks draw every caption twice. `untrack` hands it
+               back disabled, and this is what picks it up again. */
+            /* `hidden` rather than `showing` while disarmed: the track still
+               exists on the element — which is what the handover needs — and
+               draws nothing, so Netflix's own captions are the only ones on
+               screen in the window. */
+            function wantedMode() { return mirroring ? 'showing' : 'hidden'; }
+
             function ensureTrack(v) {
                 try {
-                    if (track && track.__apVideo === v) { return track; }
-                    track = v.addTextTrack('captions', 'Netflix');
-                    track.mode = 'showing';
+                    if (track && track.__apVideo === v) {
+                        if (track.mode !== wantedMode()) { track.mode = wantedMode(); }
+                        return track;
+                    }
+                    var found = null;
+                    var all = v.textTracks;
+                    for (var i = 0; all && i < all.length; i++) {
+                        if (all[i].label === TRACK_LABEL) { found = all[i]; break; }
+                    }
+                    track = found || v.addTextTrack('captions', TRACK_LABEL);
+                    track.mode = wantedMode();
                     track.__apVideo = v;
-                    hideNetflixSubtitles();
+                    if (mirroring) { hideNetflixSubtitles(); }
                     return track;
                 } catch (e) { return null; }
             }
@@ -294,33 +407,35 @@ enum NetflixPlayerMetadata {
                     }
                 } catch (e) { /* fail open */ }
                 activeCue = null;
-                lastText = '';
             }
 
-            /* Cues are written at the position they appeared, because Netflix
-               never says how long a line stays up. The open cue is closed the
-               moment the next one arrives, and anything well behind the
-               playhead is dropped so the track cannot grow without end. */
-            function pushSubtitle() {
+            /* Anything well behind the playhead is dropped so the track cannot
+               grow without end. Fifteen seconds is enough to survive a small
+               scrub backwards, which is the only thing that would want them. */
+            function prune(t, now) {
                 try {
-                    if (!video) { return; }
-                    var text = subtitleText();
-                    if (text === lastText) { return; }
-                    lastText = text;
-
-                    var t = ensureTrack(video);
-                    if (!t) { return; }
-                    var now = video.currentTime;
-
-                    if (activeCue) {
-                        try { if (activeCue.endTime > now) { activeCue.endTime = now; } } catch (e) {}
-                        activeCue = null;
+                    for (var i = t.cues.length - 1; i >= 0; i--) {
+                        if (t.cues[i].endTime < now - 15) { t.removeCue(t.cues[i]); }
                     }
-                    if (!text) { return; }
+                } catch (e) { /* fail open */ }
+            }
 
+            /* Clamped rather than removed, so a cue keeps its place in the
+               track and a small scrub backwards still finds it. One opened and
+               closed inside the same observation ends up zero length, which
+               never displays — the same outcome as removing it. */
+            function closeCue(now) {
+                try {
+                    if (activeCue && activeCue.endTime > now) { activeCue.endTime = now; }
+                } catch (e) { /* fail open */ }
+                activeCue = null;
+            }
+
+            function openCue(t, now, text) {
+                try {
                     var Cue = window.VTTCue || window.TextTrackCue;
                     if (!Cue) { return; }
-                    var cue = new Cue(now, now + 30, text);
+                    var cue = new Cue(now, now + GRACE, text);
                     /* Left to its defaults the cue is laid out against the
                        whole frame and comes out cramped and stretched. These
                        are WebVTT's own defaults for a subtitle: centred, near
@@ -356,17 +471,60 @@ enum NetflixPlayerMetadata {
                             }
                         } catch (e) {}
                     }
+                } catch (e) { /* fail open */ }
+            }
 
-                    for (var i = t.cues.length - 1; i >= 0; i--) {
-                        if (t.cues[i].endTime < now - 15) { t.removeCue(t.cues[i]); }
+            /* Cues are written at the position they appeared, because Netflix
+               never says how long a line stays up.
+
+               Three cases, and **none of them returns before the open cue has
+               been dealt with.** That is the whole of the fix: the version
+               before this compared the text against the last text seen and
+               returned early when they matched, which left the open cue at its
+               fallback end — thirty seconds — every time an identical line
+               arrived twice. The header says what that looked like. */
+            function pushSubtitle() {
+                try {
+                    if (!video || !mirroring) { return; }
+                    var t = ensureTrack(video);
+                    if (!t) { return; }
+                    var now = video.currentTime;
+                    var text = subtitleText();
+
+                    if (!text) {
+                        /* Nothing on screen: whatever is open ended here. */
+                        closeCue(now);
+                    } else if (activeCue && activeCue.text === text) {
+                        /* Still the same line, so hold it open — in chunks,
+                           because the end is a safety net rather than a
+                           measurement and rewriting it every tick would
+                           relayout the cue several times a second for nothing. */
+                        if (activeCue.endTime - now < REFRESH) {
+                            try { activeCue.endTime = now + GRACE; } catch (e) {}
+                        }
+                    } else {
+                        /* A different line, or the same one returning after a
+                           gap. Both are a new cue, and the second is what the
+                           old guard silently dropped. */
+                        closeCue(now);
+                        openCue(t, now, text);
                     }
+
+                    prune(t, now);
                 } catch (e) { /* fail open — no captions, same as before */ }
             }
 
+            /* The observer is the accurate signal — it fires on the DOM change
+               itself rather than on the next sample. It is also the fragile
+               one: Netflix can replace the whole box, which leaves this
+               attached to a node nothing writes to any more. Re-checking the
+               identity on every caption tick is what notices that, and is why
+               the tick has to be quicker than the metadata one. */
             function observeSubtitles() {
                 try {
                     var box = document.querySelector(SUBS);
                     if (!box || !window.MutationObserver) { return; }
+                    dumpMarkup(box);
                     if (observer && observer.__apBox === box) { return; }
                     if (observer) { observer.disconnect(); }
                     observer = new MutationObserver(pushSubtitle);
@@ -382,11 +540,24 @@ enum NetflixPlayerMetadata {
                 try {
                     if (observer) { observer.disconnect(); observer = null; }
                     if (video) { video.removeEventListener('seeking', onSeeking); }
+                    /* The element keeps the track for good — there is no
+                       `removeTextTrack` — so it is handed back disabled rather
+                       than abandoned. `ensureTrack` finds it again by label. */
+                    if (track) { track.mode = 'disabled'; }
                 } catch (e) {}
                 video = null;
                 track = null;
                 activeCue = null;
-                lastText = '';
+            }
+
+            /* Captions only. The metadata tick does the rest, and does not
+               need to run at this rate. */
+            function captionTick() {
+                try {
+                    if (!on || !video || !isWatch()) { return; }
+                    observeSubtitles();
+                    pushSubtitle();
+                } catch (e) { /* fail open */ }
             }
 
             function poll() {
@@ -400,6 +571,7 @@ enum NetflixPlayerMetadata {
                         untrack();
                         captured = null;
                         supplied = null;
+                        dumped = false;
                     }
                     if (!isWatch()) { untrack(); showNetflixSubtitles(); return; }
 
@@ -437,17 +609,42 @@ enum NetflixPlayerMetadata {
                         if (on) { return; }
                         on = true;
                         lastPath = null;
-                        if (timer === null) { timer = setInterval(poll, 400); }
+                        if (timer === null) { timer = setInterval(poll, META_MS); }
+                        if (captionTimer === null) {
+                            captionTimer = setInterval(captionTick, CAPTION_MS);
+                        }
                         poll();
                     } catch (e) { /* fail open */ }
                 },
                 disable: function () {
                     try {
                         on = false;
+                        mirroring = false;
                         if (timer !== null) { clearInterval(timer); timer = null; }
+                        if (captionTimer !== null) {
+                            clearInterval(captionTimer); captionTimer = null;
+                        }
                         clearCues();
                         untrack();
                         showNetflixSubtitles();
+                    } catch (e) { /* fail open */ }
+                },
+                /* Called from the app when the picture changes hands. The
+                   track is left in place either way — only what draws from it
+                   changes. */
+                setCaptions: function (wanted) {
+                    try {
+                        if (!!wanted === mirroring) { return; }
+                        mirroring = !!wanted;
+                        if (mirroring) {
+                            if (video) { ensureTrack(video); }
+                            hideNetflixSubtitles();
+                            pushSubtitle();
+                        } else {
+                            clearCues();
+                            if (track) { track.mode = 'hidden'; }
+                            showNetflixSubtitles();
+                        }
                     } catch (e) { /* fail open */ }
                 },
                 /* Called from the app when it started playback and already
@@ -476,17 +673,19 @@ enum NetflixPlayerMetadata {
 @MainActor
 final class NetflixPlayerBridge: NSObject, WKScriptMessageHandler {
     enum Phase: Sendable {
-        /// The system player took over; the cover can come down.
-        case fullscreen
-        /// The viewer left it. The page is what they are looking at again.
-        case left
-        /// A line of DEBUG instrumentation about what AVKit was handed.
+        /// The system player took the video over. An Environment is reachable
+        /// from here, and the app's transport is not.
+        case docked
+        /// The viewer came back. The window is what they are looking at again.
+        case undocked
+        /// A line of DEBUG instrumentation about what the page is showing or
+        /// what the system player was handed.
         case report(String)
 
         init?(raw: String, detail: String?) {
             switch raw {
-            case "fullscreen": self = .fullscreen
-            case "left": self = .left
+            case "docked": self = .docked
+            case "undocked": self = .undocked
             case "report": self = .report(detail ?? "")
             default: return nil
             }

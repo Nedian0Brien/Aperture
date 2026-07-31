@@ -53,6 +53,14 @@ final class NetflixDiagnostics: NSObject, WKScriptMessageHandler {
         return try? FileHandle(forWritingTo: logURL)
     }()
 
+    /// For the app's own tracing. `stderr` from a windowed visionOS app reaches
+    /// nothing — not `devicectl … --console`, not the device console — so
+    /// anything the app wants to be able to read back later has to go through
+    /// the same file the page scripts use.
+    func note(_ line: String) {
+        emit(line)
+    }
+
     private func emit(_ line: String) {
         let stamped = "[apDiag] " + line + "\n"
         fputs(stamped, stderr)

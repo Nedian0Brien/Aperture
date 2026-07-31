@@ -27,6 +27,20 @@ struct NetflixExperienceView: View {
         )
     }
 
+    /// The width the viewer last chose for themselves, remembered so a viewing
+    /// can change the window's *shape* without also changing its size. Only
+    /// sampled off a watch route, or the first reshape would become the base
+    /// for the next one and the window would walk.
+    @State private var browseWidth: CGFloat = 1440
+
+    /// What the window should be while a viewing is on: the viewer's own width,
+    /// at the picture's aspect ratio. `nil` the rest of the time, which leaves
+    /// the window free.
+    private var idealSize: CGSize? {
+        guard let aspect = session.videoAspectRatio, aspect > 0 else { return nil }
+        return CGSize(width: browseWidth, height: browseWidth / aspect)
+    }
+
     var body: some View {
         TabView(selection: tabSelection) {
             ForEach(NetflixDestination.allCases) { destination in
@@ -40,7 +54,94 @@ struct NetflixExperienceView: View {
             }
         }
         .toolbarVisibility(hidesChrome ? .hidden : .automatic, for: .tabBar)
-        .preferredSurroundingsEffect(session.isWatching ? .dark : nil)
+        .frame(idealWidth: idealSize?.width, idealHeight: idealSize?.height)
+        .onGeometryChange(for: CGFloat.self) { proxy in
+            proxy.size.width
+        } action: { width in
+            guard session.isWatching == false, width > 100 else { return }
+            browseWidth = width
+        }
+        .preferredSurroundingsEffect(
+            session.isWatching && session.isDimmingSurroundings ? .dark : nil
+        )
+        // The transport, in the place the window can actually put it. While
+        // playback was fullscreen this could not exist: WebKit presents
+        // fullscreen outside the window, and ornaments went with it.
+        //
+        // Which is also why they go away again once the picture is docked —
+        // the system player is presented outside this window too, so an
+        // ornament left up would be furniture around a window nobody is
+        // looking at.
+        //
+        // **The straddle comes from `contentAlignment`, never from a positional
+        // offset.** An ornament clips to its own backing region, so content
+        // pushed outside it with `offset(y:)` is cut off there — which is what
+        // took the bottom half of this bar. `.center` puts the content's middle
+        // on the window's bottom edge instead, which is the placement a native
+        // player has, and nothing leaves the frame.
+        //
+        // `offset(z:)` was suspected of the same thing and is not guilty:
+        // this renders correctly with it in place. It stays because depth is
+        // the one axis an ornament does not clip on.
+        //
+        // The alignment does mean the ornament's height must not change —
+        // growing it moves the centre, and the bar would jump mid-drag. So the
+        // scrub preview lives in the window instead. See `scrubPreview`.
+        .ornament(
+            visibility: hostsTransport ? .visible : .hidden,
+            attachmentAnchor: .scene(.bottom),
+            contentAlignment: .center
+        ) {
+            NativePlayerControlsView()
+                .offset(z: 32)
+                .transportChrome(shown: session.isTransportVisible)
+        }
+        // Its own ornament, so its size can change without moving the bar —
+        // and, the reason it is not simply drawn in the window: a SwiftUI
+        // overlay inside the window did not appear over the picture at all.
+        // Frames were arriving and decoding the whole time. Ornaments are
+        // presented outside the window and do not have that problem.
+        .ornament(
+            visibility: session.previewFrame == nil ? .hidden : .visible,
+            attachmentAnchor: .scene(.bottom),
+            contentAlignment: .bottom
+        ) {
+            scrubPreview
+        }
+        // `.topLeading` on both, so the content's top-left corner lands on the
+        // window's top-left corner and the buttons sit *inside* the picture.
+        // `.bottomLeading` put them above the window entirely, detached from
+        // anything, which is what they looked like.
+        .ornament(
+            visibility: hostsTransport ? .visible : .hidden,
+            attachmentAnchor: .scene(.topLeading),
+            contentAlignment: .topLeading
+        ) {
+            PlayerViewingControlsView()
+                .padding(.leading, 28)
+                .padding(.top, 26)
+                .transportChrome(shown: session.isTransportVisible)
+        }
+        // What is playing, alongside the transport and gone with it. Netflix
+        // says the same things on its own pause card, which is why that card
+        // is now hidden — see `NetflixInlinePlayer`.
+        // **Not on the bottom edge.** The transport is already anchored there,
+        // and a block sharing that edge was cut off at the top every time —
+        // the badges first, since they sit furthest from the anchor. Moving it
+        // to the leading edge gives it an edge of its own and nothing is
+        // clipped: `.topLeading` puts the block's top-left at the middle of
+        // that edge, so it reads down the lower half of the picture.
+        .ornament(
+            visibility: hostsTransport ? .visible : .hidden,
+            attachmentAnchor: .scene(.leading),
+            contentAlignment: .topLeading
+        ) {
+            // A plain fade, not the transport's fade-and-scale: this is
+            // information appearing, not a control arriving.
+            NowPlayingCardView()
+                .opacity(session.isTransportVisible ? 1 : 0)
+                .animation(.easeOut(duration: 0.28), value: session.isTransportVisible)
+        }
         .ornament(
             visibility: .visible,
             attachmentAnchor: .scene(.topTrailing),
@@ -111,6 +212,51 @@ struct NetflixExperienceView: View {
         }
     }
 
+    /// The frame under the thumb, over the picture, while a scrub is in
+    /// progress.
+    ///
+    /// **Follows the thumb.** The thumb's position is measured inside the
+    /// transport bar, which is a different ornament — but both hang off
+    /// `.scene(.bottom)`, so both are centred on the same point and a distance
+    /// from that centre means the same thing in each.
+    ///
+    /// **Padded, never offset.** An ornament clips to its own frame, and this
+    /// file has lost the bottom half of a control bar and a whole preview to
+    /// that already. Padding grows the frame instead, so nothing is cut — the
+    /// bottom padding lifts the preview clear of the transport straddling the
+    /// same edge, and the asymmetric horizontal padding walks it sideways.
+    /// Padding one side by `d` moves a centred frame by `d/2`, hence the
+    /// doubling.
+    @ViewBuilder
+    private var scrubPreview: some View {
+        if let frame = session.previewFrame {
+            let shift = session.previewOffsetX
+            Image(uiImage: frame.image)
+                .resizable()
+                .aspectRatio(contentMode: .fit)
+                .frame(width: 320)
+                .clipShape(.rect(cornerRadius: 12))
+                .padding(10)
+                // visionOS's glass is `glassBackgroundEffect`, not the
+                // `glassEffect` the other platforms got in 26 — that one is
+                // marked unavailable here and the compiler says so. Same
+                // material the transport sits on.
+                .glassBackgroundEffect(in: .rect(cornerRadius: 22))
+                .padding(.leading, max(0, shift * 2))
+                .padding(.trailing, max(0, -shift * 2))
+                .padding(.bottom, 118)
+                .allowsHitTesting(false)
+                // **Never animated.** The preview is not following the thumb,
+                // it *is* at the thumb — the same drag sets both, in the same
+                // frame. An earlier version put a spring on this and the
+                // result was exactly what a spring does: the picture arrived
+                // a beat after the hand. Nulled explicitly rather than merely
+                // omitted, because the reveal is animated from the session and
+                // an ambient transaction would otherwise be inherited here.
+                .animation(nil, value: shift)
+        }
+    }
+
     private var nativeTitleDetail: Binding<NetflixCatalogReader.TitleDetail?> {
         Binding(
             get: { session.titleDetail },
@@ -134,6 +280,18 @@ struct NetflixExperienceView: View {
     /// playback and the signed-out flow both run without them.
     private var hidesChrome: Bool {
         session.isWatching || session.isSignedOut
+    }
+
+    /// Whether the transport ornaments exist at all — which is *not* the same
+    /// as whether they are on screen.
+    ///
+    /// An ornament's `visibility` cannot be animated: `.transition` has no
+    /// effect on it and an ambient transaction does not reach it. So the
+    /// ornament is mounted for the whole viewing and a tap animates its
+    /// content instead, which is the one part that does animate. See
+    /// `transportChrome`.
+    private var hostsTransport: Bool {
+        session.isWatching && session.playbackSurface == .window
     }
 
     private var accountMenu: some View {
@@ -269,20 +427,14 @@ private struct NetflixWebContentView: View {
     /// The rows stay up while the detail sheet is open — a sheet is meant to
     /// sit in front of what it came from, and Netflix's own modal behind it
     /// is never shown at all.
-    private var isNativeVisible: Bool {
-        nativeCatalogue != nil
-    }
-
-    /// Playback is fullscreen and fullscreen is presented outside this window,
-    /// so for the length of a viewing the window's job is to show nothing.
     ///
-    /// It covers the gap on the way in — Netflix takes seconds to reach
-    /// `/watch` and build a player — and the gap on the way out, where the
-    /// route unwinds through the page it is leaving. Every state that raises
-    /// this has a deadline behind it, so a signal that never arrives uncovers
-    /// rather than traps.
-    private var isCoveringPlayback: Bool {
-        session.playbackEntry != .idle
+    /// They do **not** stay up during a viewing. The catalogue is drawn over
+    /// the web view rather than instead of it, and the web view is now where
+    /// the picture is; leaving the rows up would draw them over the film. This
+    /// did not matter while playback was fullscreen, because fullscreen was
+    /// presented outside this window and nothing in it could be in the way.
+    private var isNativeVisible: Bool {
+        nativeCatalogue != nil && session.isWatching == false
     }
 
     private var isWaitingForCatalogue: Bool {
@@ -291,7 +443,6 @@ private struct NetflixWebContentView: View {
             && session.didAttemptCatalogue == false
             && session.hasCommittedContent
     }
-
     var body: some View {
         ZStack {
             // Nothing opaque behind the page: the window's own visionOS
@@ -308,7 +459,7 @@ private struct NetflixWebContentView: View {
                 // Also hidden while the reader works, or the loading surface
                 // would be a translucent material over a playing trailer and
                 // the motion would show straight through it.
-                .opacity(isNativeVisible || isWaitingForCatalogue || isCoveringPlayback ? 0 : 1)
+                .opacity(isNativeVisible || isWaitingForCatalogue ? 0 : 1)
 
             // The native rows sit *over* the web view rather than replacing
             // it. The vertical sweep the reader drives happens behind this,
@@ -326,10 +477,11 @@ private struct NetflixWebContentView: View {
                 .animation(.easeInOut(duration: 0.25), value: isNativeVisible)
             }
 
-            if isWaitingForCatalogue || isCoveringPlayback {
+            if isWaitingForCatalogue {
                 NativeCatalogLoadingView()
                     .transition(.opacity.animation(.easeInOut(duration: 0.25)))
             }
+
 
             if session.isLoading, session.hasCommittedContent {
                 VStack {
@@ -476,19 +628,6 @@ private struct NetflixSettingsView: View {
                     )
                 } footer: {
                     Text("Netflix's rows step one screen at a time for a mouse. This rebuilds them as real scroll views, which also stops a tap on a tile from paging the row. Netflix keeps about fourteen titles in a row at once, so the arrows still fetch the next batch.")
-                }
-
-                Section {
-                    Toggle(
-                        "App Playback Controls",
-                        systemImage: "slider.horizontal.below.rectangle",
-                        isOn: Binding(
-                            get: { session.isAppPlayerControlsEnabled },
-                            set: { session.setAppPlayerControlsEnabled($0) }
-                        )
-                    )
-                } footer: {
-                    Text("Adds play, skip and a scrubber the app draws itself, instead of reaching for Netflix's own controls in the page. Works alongside Environments.")
                 }
 
                 Section("Troubleshooting") {
