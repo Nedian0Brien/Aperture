@@ -91,9 +91,11 @@ struct NativeCatalogRowView: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 14) {
             Text(row.title)
-                .font(.title3.weight(.semibold))
+                // A spatial window is read from a couple of metres away;
+                // title3 is a phone size and reads small out here.
+                .font(.title2.weight(.semibold))
                 .padding(.horizontal, 34)
 
             if eager {
@@ -133,8 +135,10 @@ struct NativeCatalogRowView: View {
                     Text(isExtending ? "가져오는 중" : "더 보기")
                         .font(.callout)
                 }
-                .frame(width: 132, height: tileWidth / row.kind.aspectRatio)
-                .contentShape(.hoverEffect, .rect(cornerRadius: 12))
+                .foregroundStyle(.secondary)
+                .frame(width: 148, height: tileWidth / row.kind.aspectRatio)
+                .background(.thinMaterial, in: .rect(cornerRadius: 14))
+                .contentShape(.hoverEffect, .rect(cornerRadius: 14))
                 .hoverEffect(.highlight)
             }
             .buttonStyle(.plain)
@@ -169,14 +173,20 @@ struct NativeCatalogTileView: View {
         Button(action: open) {
             artwork
                 .frame(width: width, height: width / aspectRatio)
-                .clipShape(.rect(cornerRadius: 12))
+                .clipShape(.rect(cornerRadius: 14))
                 // The system reads this for gaze highlighting; without it the
                 // whole tile lights as a plain rectangle.
-                .contentShape(.hoverEffect, .rect(cornerRadius: 12))
-                .hoverEffect(.highlight)
+                .contentShape(.hoverEffect, .rect(cornerRadius: 14))
+                // Highlight alone is flat for artwork this size. Growing
+                // slightly under gaze is what the platform's own media grids
+                // do, and it reads as the tile coming toward you.
+                .hoverEffect { effect, isActive, _ in
+                    effect.scaleEffect(isActive ? 1.06 : 1)
+                }
         }
         .buttonStyle(.plain)
         .accessibilityLabel(tile.title)
+        .accessibilityAddTraits(.isButton)
     }
 
     @ViewBuilder
@@ -269,11 +279,13 @@ struct NativeBillboardView: View {
                             session.pressBillboard("play")
                         } label: {
                             Label("재생", systemImage: "play.fill")
-                                .padding(.horizontal, 10)
+                                .padding(.horizontal, 16)
                         }
+                        // The system's own tint, not a hand-mixed black on
+                        // white: visionOS gives its controls depth and a gaze
+                        // response that a flat custom fill discards.
                         .buttonStyle(.borderedProminent)
-                        .tint(.white)
-                        .foregroundStyle(.black)
+                        .tint(DesignTokens.accent)
                     }
 
                     if billboard.hasMoreInfo {
@@ -283,6 +295,8 @@ struct NativeBillboardView: View {
                         .buttonStyle(.bordered)
                     }
                 }
+                .controlSize(.extraLarge)
+                .buttonBorderShape(.capsule)
                 .padding(.top, 4)
             }
             .padding(34)
@@ -342,21 +356,3 @@ struct NativeCatalogLoadingView: View {
 }
 
 
-/// Holds the window while playback moves from Netflix's player to the
-/// system's.
-///
-/// The handoff cannot be instant — `webkitEnterFullscreen` is a no-op until
-/// the video reports its duration and a seekable range — so without this the
-/// viewer watches Netflix's web player appear and then be replaced. Black
-/// rather than a material: the system player is about to fill the window, and
-/// anything lighter would flash.
-struct NativePlayerHandoffView: View {
-    var body: some View {
-        ZStack {
-            Rectangle().fill(.black)
-            ProgressView()
-                .controlSize(.large)
-        }
-        .ignoresSafeArea()
-    }
-}

@@ -107,12 +107,13 @@ struct NativeTitleDetailView: View {
                     session.playTitleDetail()
                 } label: {
                     Label("재생", systemImage: "play.fill")
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 2)
+                        .padding(.horizontal, 16)
                 }
+                // Prominent with the system's own tint rather than a forced
+                // black-on-white: visionOS gives its controls depth and a
+                // gaze response that a hand-coloured fill throws away.
                 .buttonStyle(.borderedProminent)
-                .tint(.white)
-                .foregroundStyle(.black)
+                .tint(DesignTokens.accent)
             }
 
             if detail.hasMyList {
@@ -120,12 +121,15 @@ struct NativeTitleDetailView: View {
                     session.addTitleDetailToMyList()
                 } label: {
                     Image(systemName: "plus")
-                        .frame(width: 30, height: 30)
                 }
                 .buttonStyle(.bordered)
                 .accessibilityLabel("내가 찜한 리스트")
             }
         }
+        // Gaze wants a target it can rest on; the system's large controls
+        // are already sized for that, and shrinking them undoes it.
+        .controlSize(.extraLarge)
+        .buttonBorderShape(.capsule)
     }
 
     private var details: some View {
