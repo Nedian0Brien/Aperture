@@ -46,13 +46,14 @@ targets:
         SUPPORTS_MACCATALYST: NO
         GENERATE_INFOPLIST_FILE: NO
     scheme:
-      testTargets:
-        - name: ApertureTests
-          parallelizable: true
-          randomExecutionOrder: true
-      gatherCoverageData: true
-      coverageTargets:
-        - Aperture
+      # The test target, its parallelism, its ordering and the coverage target
+      # all live in the plan rather than here. The plan is the only place that
+      # can carry `diagnosticCollectionPolicy`, and without that set to
+      # `"Never"` a single failing test costs ten minutes — measured 10m41s
+      # against 30s. See TestPlans/Aperture.xctestplan and AGENTS.md.
+      testPlans:
+        - path: TestPlans/Aperture.xctestplan
+          defaultPlan: true
   ApertureTests:
     type: bundle.unit-test
     platform: visionOS

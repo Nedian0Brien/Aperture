@@ -6,6 +6,7 @@ enum NetflixDestination: String, CaseIterable, Identifiable, Sendable {
     case movies
     case latest
     case myList
+    case originalAudio
 
     var id: Self { self }
 
@@ -21,6 +22,8 @@ enum NetflixDestination: String, CaseIterable, Identifiable, Sendable {
             String(localized: "New & Popular")
         case .myList:
             String(localized: "My List")
+        case .originalAudio:
+            String(localized: "Browse by Language")
         }
     }
 
@@ -36,6 +39,8 @@ enum NetflixDestination: String, CaseIterable, Identifiable, Sendable {
             "flame"
         case .myList:
             "checkmark.rectangle.stack"
+        case .originalAudio:
+            "globe"
         }
     }
 
@@ -51,6 +56,10 @@ enum NetflixDestination: String, CaseIterable, Identifiable, Sendable {
             NetflixURLPolicy.makeURL(path: "/latest")
         case .myList:
             NetflixURLPolicy.makeURL(path: "/browse/my-list")
+        // In Netflix's own nav as "언어별로 찾아보기" and reachable from
+        // nowhere in this app until now.
+        case .originalAudio:
+            NetflixURLPolicy.makeURL(path: "/browse/original-audio")
         }
     }
 
@@ -69,6 +78,8 @@ enum NetflixDestination: String, CaseIterable, Identifiable, Sendable {
             return path == "latest"
         case .myList:
             return path == "browse/my-list"
+        case .originalAudio:
+            return path == "browse/original-audio"
         }
     }
 }

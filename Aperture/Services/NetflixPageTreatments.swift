@@ -40,7 +40,7 @@ import WebKit
 enum NetflixPageTreatments {
     /// UserDefaults key for the kill switch. Registered `true` at session
     /// init; Settings exposes it as "Streamlined Web View".
-    nonisolated static let defaultsKey = "web.pageTreatments"
+    nonisolated static let defaultsKey = "netflix.pageTreatments"
 
     /// A DOM hook the treatments depend on, paired with what stops working
     /// when Netflix stops rendering it.

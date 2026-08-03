@@ -21,19 +21,25 @@ struct NativeCatalogView: View {
     var body: some View {
         ScrollView(.vertical) {
             LazyVStack(alignment: .leading, spacing: 34) {
+                genrePicker
+
                 if let billboard = catalogue.billboard {
                     NativeBillboardView(billboard: billboard)
                         .padding(.bottom, 6)
                 }
 
                 ForEach(catalogue.rows) { row in
-                    NativeCatalogRowView(
-                        row: row,
-                        isExtending: session.isExtending(row.id),
-                        isExhausted: session.isExhausted(row.id),
-                        extend: { Task { await session.extendRow(row.id) } },
-                        open: { session.openTitle($0) }
-                    )
+                    if row.isGrid {
+                        NativeCatalogGridView(row: row) { session.openTitle($0) }
+                    } else {
+                        NativeCatalogRowView(
+                            row: row,
+                            isExtending: session.isExtending(row.id),
+                            isExhausted: session.isExhausted(row.id),
+                            extend: { Task { await session.extendRow(row.id) } },
+                            open: { session.openTitle($0) }
+                        )
+                    }
                 }
             }
             .padding(.vertical, 28)
@@ -58,6 +64,41 @@ struct NativeCatalogView: View {
                     .glassBackgroundEffect(in: .capsule)
                     .padding(.top, 8)
             }
+        }
+    }
+
+    /// Netflix's own genres for the route showing.
+    ///
+    /// The app shipped with two of them hardcoded — 시리즈 and 영화 — because
+    /// those were the tabs it had. The rest were reachable from nowhere. The
+    /// list is Netflix's and it is contextual: 21 entries under 영화, 19
+    /// different ones under 시리즈, and none at all on a route that has no
+    /// genre menu, which is why this draws nothing there rather than an empty
+    /// control.
+    @ViewBuilder
+    private var genrePicker: some View {
+        if session.genres.isEmpty == false {
+            HStack {
+                Menu {
+                    ForEach(session.genres) { genre in
+                        Button(genre.name) { session.openGenre(genre) }
+                    }
+                } label: {
+                    HStack(spacing: 8) {
+                        Text(session.currentGenreName.isEmpty ? "장르" : session.currentGenreName)
+                        Image(systemName: "chevron.down")
+                            .font(.footnote.weight(.semibold))
+                    }
+                }
+                .buttonStyle(.bordered)
+                .buttonBorderShape(.capsule)
+                // Gaze wants a target it can rest on.
+                .controlSize(.large)
+                .accessibilityLabel("장르 선택, 현재 \(session.currentGenreName)")
+
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 34)
         }
     }
 }
@@ -161,6 +202,36 @@ struct NativeCatalogRowView: View {
     }
 }
 
+/// Search results, which Netflix draws as one flat grid rather than as rows.
+///
+/// A row of forty-eight results would be a row nobody reaches the end of, and
+/// the page it is read from has no headings to break it into rows with. A grid
+/// is what the surface actually is.
+struct NativeCatalogGridView: View {
+    let row: NetflixCatalogReader.Row
+    let open: (NetflixCatalogReader.Tile) -> Void
+
+    private let tileWidth: Double = 262
+
+    var body: some View {
+        LazyVGrid(
+            columns: [GridItem(.adaptive(minimum: tileWidth), spacing: 14, alignment: .top)],
+            spacing: 18
+        ) {
+            ForEach(row.tiles) { tile in
+                NativeCatalogTileView(
+                    tile: tile,
+                    width: tileWidth,
+                    aspectRatio: row.kind.aspectRatio
+                ) {
+                    open(tile)
+                }
+            }
+        }
+        .padding(.horizontal, 34)
+    }
+}
+
 struct NativeCatalogTileView: View {
     let tile: NetflixCatalogReader.Tile
     let width: Double
@@ -173,6 +244,7 @@ struct NativeCatalogTileView: View {
         Button(action: open) {
             artwork
                 .frame(width: width, height: width / aspectRatio)
+                .overlay(alignment: .bottom) { resumeBar }
                 .clipShape(.rect(cornerRadius: 14))
                 // The system reads this for gaze highlighting; without it the
                 // whole tile lights as a plain rectangle.
@@ -185,8 +257,32 @@ struct NativeCatalogTileView: View {
                 }
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(tile.title)
+        .accessibilityLabel(accessibilityLabel)
         .accessibilityAddTraits(.isButton)
+    }
+
+    /// Where Netflix says this viewer got to. Drawn where Netflix draws it —
+    /// along the bottom of the artwork — because a part-watched title that
+    /// looks untouched is the one thing a Continue Watching row must not do.
+    @ViewBuilder
+    private var resumeBar: some View {
+        if let progress = tile.progress, progress > 0 {
+            GeometryReader { proxy in
+                ZStack(alignment: .leading) {
+                    Rectangle()
+                        .fill(.white.opacity(0.3))
+                    Rectangle()
+                        .fill(DesignTokens.accent)
+                        .frame(width: proxy.size.width * progress)
+                }
+            }
+            .frame(height: 4)
+        }
+    }
+
+    private var accessibilityLabel: String {
+        guard let progress = tile.progress, progress > 0 else { return tile.title }
+        return "\(tile.title), \(Int(progress * 100))% 시청함"
     }
 
     @ViewBuilder
@@ -332,6 +428,36 @@ struct NativeBillboardView: View {
                 }
             }
         }
+    }
+}
+
+/// What a route the app owns shows when the reader could not build a
+/// catalogue for it.
+///
+/// This exists so that there is *something* to show. Before it, a failed read
+/// simply revealed Netflix's own page — and the device log caught where that
+/// leads: the web carousel came through, and a tap in it opened Netflix's own
+/// detail page instead of the app's sheet, with none of the native surface
+/// the app exists to provide.
+struct NativeCatalogFailureView: View {
+    let retry: () -> Void
+
+    var body: some View {
+        ZStack {
+            Rectangle().fill(.regularMaterial)
+            ContentUnavailableView {
+                Label("이 목록을 읽지 못했습니다", systemImage: "rectangle.on.rectangle.slash")
+            } description: {
+                Text("넷플릭스가 이 페이지를 예상과 다르게 그렸습니다. 다시 시도하거나 다른 탭을 열어 보세요.")
+            } actions: {
+                Button("다시 시도", action: retry)
+                    .buttonStyle(.borderedProminent)
+                    .tint(DesignTokens.accent)
+                    .controlSize(.large)
+                    .buttonBorderShape(.capsule)
+            }
+        }
+        .ignoresSafeArea()
     }
 }
 

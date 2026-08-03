@@ -7,35 +7,92 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		023CA61B146423CD39C14F91 /* YouTubeCatalogReaderTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C50A4C4C1E9878DF9DC7C8C8 /* YouTubeCatalogReaderTests.swift */; };
 		05359EA99865A70D8ADCE0FF /* NetflixPlayerAPI.swift in Sources */ = {isa = PBXBuildFile; fileRef = D224A60697EDE1861360F8C6 /* NetflixPlayerAPI.swift */; };
+		053E87ADFEA729C6270AB507 /* NativeYouTubeTransportView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5028540B9F10663D54AAA09C /* NativeYouTubeTransportView.swift */; };
 		08015F9C99AE7815E79F94FB /* NetflixTitlePresentation.swift in Sources */ = {isa = PBXBuildFile; fileRef = 92DDDFD2EBC10398DFCEEB8B /* NetflixTitlePresentation.swift */; };
+		0AE1D1B470414E159232D1EB /* YouTubeTab.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6A44D3464230845C309F5D41 /* YouTubeTab.swift */; };
+		0CB5A9D35BF0BEDDE95CA487 /* NativeYouTubeShortsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB7D75D8DE0B19D8780493BA /* NativeYouTubeShortsView.swift */; };
+		172D713FB01E8919FFC7178D /* NetflixProfiles.swift in Sources */ = {isa = PBXBuildFile; fileRef = CEAD312F711757392C99B9B2 /* NetflixProfiles.swift */; };
 		1B86FF749245C36B3186B080 /* NetflixPlayerMetadata.swift in Sources */ = {isa = PBXBuildFile; fileRef = 801F4B49F2408D9BC9667541 /* NetflixPlayerMetadata.swift */; };
+		27C35B49E0E332966D9B27E2 /* ChzzkDestination.swift in Sources */ = {isa = PBXBuildFile; fileRef = EA0B8885F980DE7EC44807BF /* ChzzkDestination.swift */; };
+		2B04A359DAAD001EA168AD27 /* YouTubeWatchReader.swift in Sources */ = {isa = PBXBuildFile; fileRef = 56CCBF66D842EA4B99F186B0 /* YouTubeWatchReader.swift */; };
+		2DCF076CE391B5766EA82263 /* YouTubeNowPlayingBar.swift in Sources */ = {isa = PBXBuildFile; fileRef = 481FC5FF0482CA4EA1F2F45F /* YouTubeNowPlayingBar.swift */; };
 		3175E9A1AE030C77921895EC /* NetflixCatalogReader.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2894A7F71AAD86E8E11D5C5F /* NetflixCatalogReader.swift */; };
 		351FB53C3EF9C762DB86E62E /* NativeTitleDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 148A586D43E0A57465851934 /* NativeTitleDetailView.swift */; };
+		36782C28940211D2FD5345AB /* ChzzkCatalogReaderTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F75EBF0FD079C5D70D016F57 /* ChzzkCatalogReaderTests.swift */; };
+		3E8610883D159EF75D8AC264 /* YouTubePlayerAPITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F5DD8F2711D458E3E01AEAAC /* YouTubePlayerAPITests.swift */; };
+		3EB8C35E8DD308AF537E2730 /* YouTubePageTreatmentsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6C30AF72E502529E972B4248 /* YouTubePageTreatmentsTests.swift */; };
 		3F0C248CD1743BE25B0518CF /* RootView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8D6342283724AEFEBA92A6CA /* RootView.swift */; };
+		4102AD022CEA263EA57D1C9C /* ChzzkChannelTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1A2C360553420A7732B4260 /* ChzzkChannelTests.swift */; };
+		4478C04366F7E3E55871A051 /* YouTubeTrackMenuTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 20654A0F9469C91DECC9DE38 /* YouTubeTrackMenuTests.swift */; };
 		46F33CF937ED4DFCA34DE085 /* BrandMarkView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 331F33E54A3B6BCCC2084E9F /* BrandMarkView.swift */; };
-		473DCA45E89A7589D70283EA /* PersistentNetflixWebView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5B7972A3AA050F8B4A58435E /* PersistentNetflixWebView.swift */; };
+		4FB7172C15BBF32EC9768FE4 /* NativeChzzkGridView.swift in Sources */ = {isa = PBXBuildFile; fileRef = FF0AE87BAB503A79425A2EEE /* NativeChzzkGridView.swift */; };
 		5674D317FE663883C3FC78F3 /* NetflixExperienceView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 68B73DE8C8E06589117D22A2 /* NetflixExperienceView.swift */; };
 		5A5E841794F0FEED341BFB12 /* NetflixTrackMenu.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9EE503EEB716CD1459AEFAFD /* NetflixTrackMenu.swift */; };
+		6249C92260265169C01CA9B0 /* ChzzkPageTreatments.swift in Sources */ = {isa = PBXBuildFile; fileRef = 787A9741166581FA950FB817 /* ChzzkPageTreatments.swift */; };
+		641E2EB279E8E5A2662CA8A4 /* ChzzkPlayerSettingsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 58B55DFBA773020BB1958043 /* ChzzkPlayerSettingsTests.swift */; };
 		6462B2270B5B312340A16CCC /* NetflixRowScrolling.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8B1A1882E1F52F03E3852C12 /* NetflixRowScrolling.swift */; };
+		655B88C1E9088146784D1FBD /* NativeProfileChooserView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F2CECCE7A5C44701D392FC02 /* NativeProfileChooserView.swift */; };
+		66EA384C34974B9C88904E60 /* NetflixProfilesTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 79F097158BA50B10BF91E21D /* NetflixProfilesTests.swift */; };
+		6815A6D0909A30AF1BA7A3BD /* YouTubeURLPolicyTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 040FB1651996D91038A9FE73 /* YouTubeURLPolicyTests.swift */; };
 		6A2D6C9B6214F423317C533E /* NetflixURLPolicy.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD50E1B890399C8A3C919B24 /* NetflixURLPolicy.swift */; };
+		6B8224DA26FEA535C5681D61 /* ChzzkTab.swift in Sources */ = {isa = PBXBuildFile; fileRef = 791C04CEBA364F30C5587075 /* ChzzkTab.swift */; };
 		6CCD4C2E30018B31300D5E62 /* NetflixDiagnostics.swift in Sources */ = {isa = PBXBuildFile; fileRef = 74A57300F0ABAC244D64DAF4 /* NetflixDiagnostics.swift */; };
 		6F3BAC235AEA0A1373AB8E2C /* NetflixPageTreatmentsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3E17D31B53EB0EF59C64B4F0 /* NetflixPageTreatmentsTests.swift */; };
+		74890A0B6E1B04C871A04190 /* PersistentYouTubeWebView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D71CC1B85E842FEB9A3FB034 /* PersistentYouTubeWebView.swift */; };
+		74EBB2A262F8598E9E499D73 /* ChzzkURLPolicy.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1B6F33F0F8522DB99B273EE1 /* ChzzkURLPolicy.swift */; };
+		75740E736429C42C918D5A2F /* ChzzkPlayer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 38630F4DFBFDD3C110C0C8F5 /* ChzzkPlayer.swift */; };
 		793B7DE2305ABE0F3A26C810 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 8D9F658066E5507A9A2ACEFC /* Assets.xcassets */; };
 		7A971A8C8A85C2FBB9183180 /* NativePlayerControlsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F521A10B169FBE79E1C5DE4E /* NativePlayerControlsView.swift */; };
+		7AA4C94BA60977C48A9A62C8 /* YouTubeShortsReaderTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 87474E97BD0957761D49B039 /* YouTubeShortsReaderTests.swift */; };
+		7BC59EBE89B76CF4A5491566 /* ChzzkDestinationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 08BEE968554DE048DF560A67 /* ChzzkDestinationTests.swift */; };
+		7D9D96A6EACD4B1FE0FCD839 /* YouTubeSignInSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 89FEA21BFD95F821A4514CB3 /* YouTubeSignInSheet.swift */; };
+		7DFC73AC70451B0DCC08ADAE /* YouTubeShortsReader.swift in Sources */ = {isa = PBXBuildFile; fileRef = E338DF7BC81CB0C58BE1F2D4 /* YouTubeShortsReader.swift */; };
+		7F82113BD52A0519C05F4F0D /* YouTubeCatalogReader.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1BDDB7149C253E61E76B9465 /* YouTubeCatalogReader.swift */; };
+		825EAD2D154EF0735CBB2367 /* ChzzkWebSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = BE7173241B8FE891DC1BE944 /* ChzzkWebSession.swift */; };
+		858A09ED08A671DDBF75ADEA /* YouTubeHero.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7AEFC21E96E94BDB0559D8C9 /* YouTubeHero.swift */; };
+		86DD1CDB2A3980B492EA6941 /* ChzzkPlayerSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = CF9BE7E856AB295CF6FC638C /* ChzzkPlayerSettings.swift */; };
+		8BB9720A0E8C9A3F89260F14 /* ChzzkExperienceView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 56317F723DED1BBB788ECE0C /* ChzzkExperienceView.swift */; };
+		8F344B2DDADFF72AC8EE7147 /* YouTubePlayerAPI.swift in Sources */ = {isa = PBXBuildFile; fileRef = BD92D332A180CCAFF0853740 /* YouTubePlayerAPI.swift */; };
+		8F6FAF243A01F753360F83A3 /* ChzzkChat.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1D28783C107694480C7DCD4 /* ChzzkChat.swift */; };
+		931B0CA14A251033AB0B2375 /* NetflixDefaultsMigrationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8FEC77F1C6FF732B49EB3B59 /* NetflixDefaultsMigrationTests.swift */; };
+		99841404DBD2ABD4609F3A54 /* ChzzkURLPolicyTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 32224C5A181DA1A6D4C28B20 /* ChzzkURLPolicyTests.swift */; };
 		9ACF754EBDC95DE6FA6FBE9B /* NetflixInlinePlayer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 18D876C0C97B3C062955177C /* NetflixInlinePlayer.swift */; };
 		A031A2B99EFAD91A8566D5EC /* NetflixCatalogSnapshot.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8128359E1FC626D5BD667621 /* NetflixCatalogSnapshot.swift */; };
+		A199E6D83576B126FF617EC8 /* ChzzkChannel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9D8AFF594D938A77F053D061 /* ChzzkChannel.swift */; };
 		A221BE214E905E322CD3712E /* NetflixDestination.swift in Sources */ = {isa = PBXBuildFile; fileRef = F08A87076F67FC5104AAEF20 /* NetflixDestination.swift */; };
+		A40C6182BCD7269ABBEC6C88 /* NetflixCatalogReaderTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AEC1379F40D9004412CC2A13 /* NetflixCatalogReaderTests.swift */; };
+		A603F69D89EB804674418B8A /* NativeYouTubeWatchView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6446017C2D86AB9E6A472076 /* NativeYouTubeWatchView.swift */; };
 		AA50266066C00CE409914157 /* NetflixPageTreatments.swift in Sources */ = {isa = PBXBuildFile; fileRef = B73F830FA308501FE287AA95 /* NetflixPageTreatments.swift */; };
+		AB3B57B2ADE3FD2BCC3960A2 /* YouTubePageTreatments.swift in Sources */ = {isa = PBXBuildFile; fileRef = D7CA01EC643529E13E20A599 /* YouTubePageTreatments.swift */; };
+		AB9B2DDD9BFAA05A07E148D0 /* YouTubeURLPolicy.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8CB6500F3EDEA537704AF3A6 /* YouTubeURLPolicy.swift */; };
 		ABA85EAF9AAE0EFC0ACD8A07 /* NetflixWebSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8C306FA407454E8FF9C76680 /* NetflixWebSession.swift */; };
+		AE2617129BDBF0CA51BECFB8 /* ChzzkChatTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = BFDCE44808405F6AE3DE8E62 /* ChzzkChatTests.swift */; };
+		B04891166F7EBA3B1485D92D /* YouTubeExperienceView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 92C64CA70F79D95F1B3731CF /* YouTubeExperienceView.swift */; };
+		B38A6B55EB9BE4475FF0106B /* NativeYouTubeFeedView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 28F2DEFD190570CA1296F54E /* NativeYouTubeFeedView.swift */; };
 		B802731B7DBD26102ABECF70 /* ApertureApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = B454B954EFBC1A8D4E4747EC /* ApertureApp.swift */; };
+		B9D4056D4851A06037114A36 /* YouTubePlaylists.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1AB7B304CE533C0837CF6861 /* YouTubePlaylists.swift */; };
+		BF952CCBE20860AD6670E3FD /* YouTubeWebSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = 54B905EA7B7F26A5612A2113 /* YouTubeWebSession.swift */; };
 		C20552658F1152BB994EDBBD /* CinemaSpaceView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 92622DAAF69C6FAB3CFAC8D4 /* CinemaSpaceView.swift */; };
+		C35FC844252BF228F83F3AE3 /* ChzzkCatalogReader.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3E75C74F4F5D9780E1895895 /* ChzzkCatalogReader.swift */; };
+		CAFEADEFA8851F9CF01C2EA2 /* NativeChzzkTransportView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 44035B3132F29EA3019C3228 /* NativeChzzkTransportView.swift */; };
 		D1D741446AAAF5C31116DCF1 /* DesignTokens.swift in Sources */ = {isa = PBXBuildFile; fileRef = 996A286E1E52490CB583CA98 /* DesignTokens.swift */; };
 		DE82C054CDC29DD98CEF372D /* NetflixURLPolicyTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A780322E114D7CD33532DEF2 /* NetflixURLPolicyTests.swift */; };
+		E352014CA22CB18FDF956C91 /* StreamingServiceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A94538F956440A9A054F34A0 /* StreamingServiceTests.swift */; };
+		E577F9FE4D149C4BCDCB32C8 /* YouTubeDestination.swift in Sources */ = {isa = PBXBuildFile; fileRef = FB2A15B4FBE941EBBDA9D609 /* YouTubeDestination.swift */; };
+		E6178909E9230E4DB41DE4FB /* ChzzkChatWindow.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBCFDF65861CE567EE760845 /* ChzzkChatWindow.swift */; };
+		E7A27F78A6564F04B311DC4F /* NativeChzzkChatView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0FB6540F1A691EC8220C1B08 /* NativeChzzkChatView.swift */; };
+		E7DB4892F6E1B6FC21707A3F /* YouTubeSurfaceTap.swift in Sources */ = {isa = PBXBuildFile; fileRef = 77FAF8353892440D67839215 /* YouTubeSurfaceTap.swift */; };
 		EB4B4ACE32FCCE8725D0DD78 /* NativeCatalogView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A42E31E9CBDCF6C8DC5A5D71 /* NativeCatalogView.swift */; };
 		EBD9DD2DD90596F9BED2E705 /* NetflixTab.swift in Sources */ = {isa = PBXBuildFile; fileRef = 692FE4D10BD4BE9E1D5F9E8D /* NetflixTab.swift */; };
+		ED1916F494C18BAAEE2B8EFD /* YouTubeWatchReaderTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7CD1D38956B6B3FD5D807436 /* YouTubeWatchReaderTests.swift */; };
+		F2A7EDD161E88DAE476325E9 /* PersistentWebView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 33488B5B324082C985876A15 /* PersistentWebView.swift */; };
+		F645ED1C95BB7D5A66981F50 /* ChzzkPageTreatmentsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F132E62548734936797210E8 /* ChzzkPageTreatmentsTests.swift */; };
 		F852FD9326EDCE5E421DFB91 /* NetflixCatalogHarvest.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6634BBD2FBFF0164057F27F4 /* NetflixCatalogHarvest.swift */; };
+		FB19DC8D709FED12CC0D1D4F /* StreamingService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 04E321777315ACAC404D3851 /* StreamingService.swift */; };
 		FBC9E69DA07BA6D43565D00D /* NativeVideoHandoff.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2E5DACAB072579C62C858199 /* NativeVideoHandoff.swift */; };
+		FF1464661283D01D409B8F86 /* YouTubeTrackMenu.swift in Sources */ = {isa = PBXBuildFile; fileRef = 72DA360CD4828CA63107A186 /* YouTubeTrackMenu.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -49,38 +106,95 @@
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXFileReference section */
+		040FB1651996D91038A9FE73 /* YouTubeURLPolicyTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = YouTubeURLPolicyTests.swift; sourceTree = "<group>"; };
+		04E321777315ACAC404D3851 /* StreamingService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StreamingService.swift; sourceTree = "<group>"; };
+		08BEE968554DE048DF560A67 /* ChzzkDestinationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChzzkDestinationTests.swift; sourceTree = "<group>"; };
 		0D633A3678F317EE7B53746E /* Aperture.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = Aperture.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		0FB6540F1A691EC8220C1B08 /* NativeChzzkChatView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeChzzkChatView.swift; sourceTree = "<group>"; };
 		148A586D43E0A57465851934 /* NativeTitleDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeTitleDetailView.swift; sourceTree = "<group>"; };
 		18D876C0C97B3C062955177C /* NetflixInlinePlayer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NetflixInlinePlayer.swift; sourceTree = "<group>"; };
+		1AB7B304CE533C0837CF6861 /* YouTubePlaylists.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = YouTubePlaylists.swift; sourceTree = "<group>"; };
+		1B6F33F0F8522DB99B273EE1 /* ChzzkURLPolicy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChzzkURLPolicy.swift; sourceTree = "<group>"; };
+		1BDDB7149C253E61E76B9465 /* YouTubeCatalogReader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = YouTubeCatalogReader.swift; sourceTree = "<group>"; };
+		20654A0F9469C91DECC9DE38 /* YouTubeTrackMenuTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = YouTubeTrackMenuTests.swift; sourceTree = "<group>"; };
 		26F1318A3FA68DA9AB5A5CD8 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		2894A7F71AAD86E8E11D5C5F /* NetflixCatalogReader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NetflixCatalogReader.swift; sourceTree = "<group>"; };
+		28F2DEFD190570CA1296F54E /* NativeYouTubeFeedView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeYouTubeFeedView.swift; sourceTree = "<group>"; };
 		2E5DACAB072579C62C858199 /* NativeVideoHandoff.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeVideoHandoff.swift; sourceTree = "<group>"; };
+		32224C5A181DA1A6D4C28B20 /* ChzzkURLPolicyTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChzzkURLPolicyTests.swift; sourceTree = "<group>"; };
 		331F33E54A3B6BCCC2084E9F /* BrandMarkView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrandMarkView.swift; sourceTree = "<group>"; };
+		33488B5B324082C985876A15 /* PersistentWebView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PersistentWebView.swift; sourceTree = "<group>"; };
+		38630F4DFBFDD3C110C0C8F5 /* ChzzkPlayer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChzzkPlayer.swift; sourceTree = "<group>"; };
 		3E17D31B53EB0EF59C64B4F0 /* NetflixPageTreatmentsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NetflixPageTreatmentsTests.swift; sourceTree = "<group>"; };
-		5B7972A3AA050F8B4A58435E /* PersistentNetflixWebView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PersistentNetflixWebView.swift; sourceTree = "<group>"; };
+		3E75C74F4F5D9780E1895895 /* ChzzkCatalogReader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChzzkCatalogReader.swift; sourceTree = "<group>"; };
+		44035B3132F29EA3019C3228 /* NativeChzzkTransportView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeChzzkTransportView.swift; sourceTree = "<group>"; };
+		481FC5FF0482CA4EA1F2F45F /* YouTubeNowPlayingBar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = YouTubeNowPlayingBar.swift; sourceTree = "<group>"; };
+		5028540B9F10663D54AAA09C /* NativeYouTubeTransportView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeYouTubeTransportView.swift; sourceTree = "<group>"; };
+		54B905EA7B7F26A5612A2113 /* YouTubeWebSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = YouTubeWebSession.swift; sourceTree = "<group>"; };
+		56317F723DED1BBB788ECE0C /* ChzzkExperienceView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChzzkExperienceView.swift; sourceTree = "<group>"; };
+		56CCBF66D842EA4B99F186B0 /* YouTubeWatchReader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = YouTubeWatchReader.swift; sourceTree = "<group>"; };
+		58B55DFBA773020BB1958043 /* ChzzkPlayerSettingsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChzzkPlayerSettingsTests.swift; sourceTree = "<group>"; };
+		6446017C2D86AB9E6A472076 /* NativeYouTubeWatchView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeYouTubeWatchView.swift; sourceTree = "<group>"; };
 		6634BBD2FBFF0164057F27F4 /* NetflixCatalogHarvest.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NetflixCatalogHarvest.swift; sourceTree = "<group>"; };
 		68B73DE8C8E06589117D22A2 /* NetflixExperienceView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NetflixExperienceView.swift; sourceTree = "<group>"; };
 		692FE4D10BD4BE9E1D5F9E8D /* NetflixTab.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NetflixTab.swift; sourceTree = "<group>"; };
+		6A44D3464230845C309F5D41 /* YouTubeTab.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = YouTubeTab.swift; sourceTree = "<group>"; };
+		6C30AF72E502529E972B4248 /* YouTubePageTreatmentsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = YouTubePageTreatmentsTests.swift; sourceTree = "<group>"; };
+		72DA360CD4828CA63107A186 /* YouTubeTrackMenu.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = YouTubeTrackMenu.swift; sourceTree = "<group>"; };
 		74A57300F0ABAC244D64DAF4 /* NetflixDiagnostics.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NetflixDiagnostics.swift; sourceTree = "<group>"; };
+		77FAF8353892440D67839215 /* YouTubeSurfaceTap.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = YouTubeSurfaceTap.swift; sourceTree = "<group>"; };
+		787A9741166581FA950FB817 /* ChzzkPageTreatments.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChzzkPageTreatments.swift; sourceTree = "<group>"; };
+		791C04CEBA364F30C5587075 /* ChzzkTab.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChzzkTab.swift; sourceTree = "<group>"; };
+		79F097158BA50B10BF91E21D /* NetflixProfilesTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NetflixProfilesTests.swift; sourceTree = "<group>"; };
+		7AEFC21E96E94BDB0559D8C9 /* YouTubeHero.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = YouTubeHero.swift; sourceTree = "<group>"; };
+		7CD1D38956B6B3FD5D807436 /* YouTubeWatchReaderTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = YouTubeWatchReaderTests.swift; sourceTree = "<group>"; };
 		801F4B49F2408D9BC9667541 /* NetflixPlayerMetadata.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NetflixPlayerMetadata.swift; sourceTree = "<group>"; };
 		8128359E1FC626D5BD667621 /* NetflixCatalogSnapshot.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NetflixCatalogSnapshot.swift; sourceTree = "<group>"; };
+		87474E97BD0957761D49B039 /* YouTubeShortsReaderTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = YouTubeShortsReaderTests.swift; sourceTree = "<group>"; };
+		89FEA21BFD95F821A4514CB3 /* YouTubeSignInSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = YouTubeSignInSheet.swift; sourceTree = "<group>"; };
 		8B1A1882E1F52F03E3852C12 /* NetflixRowScrolling.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NetflixRowScrolling.swift; sourceTree = "<group>"; };
 		8C306FA407454E8FF9C76680 /* NetflixWebSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NetflixWebSession.swift; sourceTree = "<group>"; };
+		8CB6500F3EDEA537704AF3A6 /* YouTubeURLPolicy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = YouTubeURLPolicy.swift; sourceTree = "<group>"; };
 		8D6342283724AEFEBA92A6CA /* RootView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RootView.swift; sourceTree = "<group>"; };
 		8D9F658066E5507A9A2ACEFC /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		8FEC77F1C6FF732B49EB3B59 /* NetflixDefaultsMigrationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NetflixDefaultsMigrationTests.swift; sourceTree = "<group>"; };
 		92622DAAF69C6FAB3CFAC8D4 /* CinemaSpaceView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CinemaSpaceView.swift; sourceTree = "<group>"; };
+		92C64CA70F79D95F1B3731CF /* YouTubeExperienceView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = YouTubeExperienceView.swift; sourceTree = "<group>"; };
 		92DDDFD2EBC10398DFCEEB8B /* NetflixTitlePresentation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NetflixTitlePresentation.swift; sourceTree = "<group>"; };
 		996A286E1E52490CB583CA98 /* DesignTokens.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DesignTokens.swift; sourceTree = "<group>"; };
+		9D8AFF594D938A77F053D061 /* ChzzkChannel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChzzkChannel.swift; sourceTree = "<group>"; };
 		9EE503EEB716CD1459AEFAFD /* NetflixTrackMenu.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NetflixTrackMenu.swift; sourceTree = "<group>"; };
 		A42E31E9CBDCF6C8DC5A5D71 /* NativeCatalogView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeCatalogView.swift; sourceTree = "<group>"; };
 		A780322E114D7CD33532DEF2 /* NetflixURLPolicyTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NetflixURLPolicyTests.swift; sourceTree = "<group>"; };
+		A94538F956440A9A054F34A0 /* StreamingServiceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StreamingServiceTests.swift; sourceTree = "<group>"; };
+		AB7D75D8DE0B19D8780493BA /* NativeYouTubeShortsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeYouTubeShortsView.swift; sourceTree = "<group>"; };
+		AEC1379F40D9004412CC2A13 /* NetflixCatalogReaderTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NetflixCatalogReaderTests.swift; sourceTree = "<group>"; };
+		B1A2C360553420A7732B4260 /* ChzzkChannelTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChzzkChannelTests.swift; sourceTree = "<group>"; };
 		B454B954EFBC1A8D4E4747EC /* ApertureApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ApertureApp.swift; sourceTree = "<group>"; };
 		B73F830FA308501FE287AA95 /* NetflixPageTreatments.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NetflixPageTreatments.swift; sourceTree = "<group>"; };
+		BD92D332A180CCAFF0853740 /* YouTubePlayerAPI.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = YouTubePlayerAPI.swift; sourceTree = "<group>"; };
+		BE7173241B8FE891DC1BE944 /* ChzzkWebSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChzzkWebSession.swift; sourceTree = "<group>"; };
+		BFDCE44808405F6AE3DE8E62 /* ChzzkChatTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChzzkChatTests.swift; sourceTree = "<group>"; };
+		C1D28783C107694480C7DCD4 /* ChzzkChat.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChzzkChat.swift; sourceTree = "<group>"; };
+		C50A4C4C1E9878DF9DC7C8C8 /* YouTubeCatalogReaderTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = YouTubeCatalogReaderTests.swift; sourceTree = "<group>"; };
+		CEAD312F711757392C99B9B2 /* NetflixProfiles.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NetflixProfiles.swift; sourceTree = "<group>"; };
+		CF9BE7E856AB295CF6FC638C /* ChzzkPlayerSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChzzkPlayerSettings.swift; sourceTree = "<group>"; };
 		D224A60697EDE1861360F8C6 /* NetflixPlayerAPI.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NetflixPlayerAPI.swift; sourceTree = "<group>"; };
+		D71CC1B85E842FEB9A3FB034 /* PersistentYouTubeWebView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PersistentYouTubeWebView.swift; sourceTree = "<group>"; };
+		D7CA01EC643529E13E20A599 /* YouTubePageTreatments.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = YouTubePageTreatments.swift; sourceTree = "<group>"; };
 		DD50E1B890399C8A3C919B24 /* NetflixURLPolicy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NetflixURLPolicy.swift; sourceTree = "<group>"; };
+		E338DF7BC81CB0C58BE1F2D4 /* YouTubeShortsReader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = YouTubeShortsReader.swift; sourceTree = "<group>"; };
+		EA0B8885F980DE7EC44807BF /* ChzzkDestination.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChzzkDestination.swift; sourceTree = "<group>"; };
+		EBCFDF65861CE567EE760845 /* ChzzkChatWindow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChzzkChatWindow.swift; sourceTree = "<group>"; };
 		F08A87076F67FC5104AAEF20 /* NetflixDestination.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NetflixDestination.swift; sourceTree = "<group>"; };
+		F132E62548734936797210E8 /* ChzzkPageTreatmentsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChzzkPageTreatmentsTests.swift; sourceTree = "<group>"; };
 		F25593B87A208F5F75AC854D /* ApertureTests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = ApertureTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		F2CECCE7A5C44701D392FC02 /* NativeProfileChooserView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeProfileChooserView.swift; sourceTree = "<group>"; };
 		F521A10B169FBE79E1C5DE4E /* NativePlayerControlsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativePlayerControlsView.swift; sourceTree = "<group>"; };
+		F5DD8F2711D458E3E01AEAAC /* YouTubePlayerAPITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = YouTubePlayerAPITests.swift; sourceTree = "<group>"; };
+		F75EBF0FD079C5D70D016F57 /* ChzzkCatalogReaderTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChzzkCatalogReaderTests.swift; sourceTree = "<group>"; };
+		FB2A15B4FBE941EBBDA9D609 /* YouTubeDestination.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = YouTubeDestination.swift; sourceTree = "<group>"; };
+		FF0AE87BAB503A79425A2EEE /* NativeChzzkGridView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeChzzkGridView.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXGroup section */
@@ -104,6 +218,14 @@
 		07BD3FD9DAF8C3E4AB869138 /* Services */ = {
 			isa = PBXGroup;
 			children = (
+				3E75C74F4F5D9780E1895895 /* ChzzkCatalogReader.swift */,
+				9D8AFF594D938A77F053D061 /* ChzzkChannel.swift */,
+				C1D28783C107694480C7DCD4 /* ChzzkChat.swift */,
+				787A9741166581FA950FB817 /* ChzzkPageTreatments.swift */,
+				38630F4DFBFDD3C110C0C8F5 /* ChzzkPlayer.swift */,
+				CF9BE7E856AB295CF6FC638C /* ChzzkPlayerSettings.swift */,
+				1B6F33F0F8522DB99B273EE1 /* ChzzkURLPolicy.swift */,
+				BE7173241B8FE891DC1BE944 /* ChzzkWebSession.swift */,
 				2E5DACAB072579C62C858199 /* NativeVideoHandoff.swift */,
 				6634BBD2FBFF0164057F27F4 /* NetflixCatalogHarvest.swift */,
 				2894A7F71AAD86E8E11D5C5F /* NetflixCatalogReader.swift */,
@@ -113,11 +235,22 @@
 				B73F830FA308501FE287AA95 /* NetflixPageTreatments.swift */,
 				D224A60697EDE1861360F8C6 /* NetflixPlayerAPI.swift */,
 				801F4B49F2408D9BC9667541 /* NetflixPlayerMetadata.swift */,
+				CEAD312F711757392C99B9B2 /* NetflixProfiles.swift */,
 				8B1A1882E1F52F03E3852C12 /* NetflixRowScrolling.swift */,
 				92DDDFD2EBC10398DFCEEB8B /* NetflixTitlePresentation.swift */,
 				9EE503EEB716CD1459AEFAFD /* NetflixTrackMenu.swift */,
 				DD50E1B890399C8A3C919B24 /* NetflixURLPolicy.swift */,
 				8C306FA407454E8FF9C76680 /* NetflixWebSession.swift */,
+				1BDDB7149C253E61E76B9465 /* YouTubeCatalogReader.swift */,
+				D7CA01EC643529E13E20A599 /* YouTubePageTreatments.swift */,
+				BD92D332A180CCAFF0853740 /* YouTubePlayerAPI.swift */,
+				1AB7B304CE533C0837CF6861 /* YouTubePlaylists.swift */,
+				E338DF7BC81CB0C58BE1F2D4 /* YouTubeShortsReader.swift */,
+				77FAF8353892440D67839215 /* YouTubeSurfaceTap.swift */,
+				72DA360CD4828CA63107A186 /* YouTubeTrackMenu.swift */,
+				8CB6500F3EDEA537704AF3A6 /* YouTubeURLPolicy.swift */,
+				56CCBF66D842EA4B99F186B0 /* YouTubeWatchReader.swift */,
+				54B905EA7B7F26A5612A2113 /* YouTubeWebSession.swift */,
 			);
 			path = Services;
 			sourceTree = "<group>";
@@ -134,12 +267,27 @@
 		407DE3D68CE893B67F40A866 /* Web */ = {
 			isa = PBXGroup;
 			children = (
+				EBCFDF65861CE567EE760845 /* ChzzkChatWindow.swift */,
+				56317F723DED1BBB788ECE0C /* ChzzkExperienceView.swift */,
 				92622DAAF69C6FAB3CFAC8D4 /* CinemaSpaceView.swift */,
 				A42E31E9CBDCF6C8DC5A5D71 /* NativeCatalogView.swift */,
+				0FB6540F1A691EC8220C1B08 /* NativeChzzkChatView.swift */,
+				FF0AE87BAB503A79425A2EEE /* NativeChzzkGridView.swift */,
+				44035B3132F29EA3019C3228 /* NativeChzzkTransportView.swift */,
 				F521A10B169FBE79E1C5DE4E /* NativePlayerControlsView.swift */,
+				F2CECCE7A5C44701D392FC02 /* NativeProfileChooserView.swift */,
 				148A586D43E0A57465851934 /* NativeTitleDetailView.swift */,
+				28F2DEFD190570CA1296F54E /* NativeYouTubeFeedView.swift */,
+				AB7D75D8DE0B19D8780493BA /* NativeYouTubeShortsView.swift */,
+				5028540B9F10663D54AAA09C /* NativeYouTubeTransportView.swift */,
+				6446017C2D86AB9E6A472076 /* NativeYouTubeWatchView.swift */,
 				68B73DE8C8E06589117D22A2 /* NetflixExperienceView.swift */,
-				5B7972A3AA050F8B4A58435E /* PersistentNetflixWebView.swift */,
+				33488B5B324082C985876A15 /* PersistentWebView.swift */,
+				D71CC1B85E842FEB9A3FB034 /* PersistentYouTubeWebView.swift */,
+				92C64CA70F79D95F1B3731CF /* YouTubeExperienceView.swift */,
+				7AEFC21E96E94BDB0559D8C9 /* YouTubeHero.swift */,
+				481FC5FF0482CA4EA1F2F45F /* YouTubeNowPlayingBar.swift */,
+				89FEA21BFD95F821A4514CB3 /* YouTubeSignInSheet.swift */,
 			);
 			path = Web;
 			sourceTree = "<group>";
@@ -170,8 +318,24 @@
 		90C89AEE68E78212C9E6753F /* Services */ = {
 			isa = PBXGroup;
 			children = (
+				F75EBF0FD079C5D70D016F57 /* ChzzkCatalogReaderTests.swift */,
+				B1A2C360553420A7732B4260 /* ChzzkChannelTests.swift */,
+				BFDCE44808405F6AE3DE8E62 /* ChzzkChatTests.swift */,
+				F132E62548734936797210E8 /* ChzzkPageTreatmentsTests.swift */,
+				58B55DFBA773020BB1958043 /* ChzzkPlayerSettingsTests.swift */,
+				32224C5A181DA1A6D4C28B20 /* ChzzkURLPolicyTests.swift */,
+				AEC1379F40D9004412CC2A13 /* NetflixCatalogReaderTests.swift */,
+				8FEC77F1C6FF732B49EB3B59 /* NetflixDefaultsMigrationTests.swift */,
 				3E17D31B53EB0EF59C64B4F0 /* NetflixPageTreatmentsTests.swift */,
+				79F097158BA50B10BF91E21D /* NetflixProfilesTests.swift */,
 				A780322E114D7CD33532DEF2 /* NetflixURLPolicyTests.swift */,
+				C50A4C4C1E9878DF9DC7C8C8 /* YouTubeCatalogReaderTests.swift */,
+				6C30AF72E502529E972B4248 /* YouTubePageTreatmentsTests.swift */,
+				F5DD8F2711D458E3E01AEAAC /* YouTubePlayerAPITests.swift */,
+				87474E97BD0957761D49B039 /* YouTubeShortsReaderTests.swift */,
+				20654A0F9469C91DECC9DE38 /* YouTubeTrackMenuTests.swift */,
+				040FB1651996D91038A9FE73 /* YouTubeURLPolicyTests.swift */,
+				7CD1D38956B6B3FD5D807436 /* YouTubeWatchReaderTests.swift */,
 			);
 			path = Services;
 			sourceTree = "<group>";
@@ -188,8 +352,13 @@
 		CBC54DEDEDA13EFBA69B0219 /* Models */ = {
 			isa = PBXGroup;
 			children = (
+				EA0B8885F980DE7EC44807BF /* ChzzkDestination.swift */,
+				791C04CEBA364F30C5587075 /* ChzzkTab.swift */,
 				F08A87076F67FC5104AAEF20 /* NetflixDestination.swift */,
 				692FE4D10BD4BE9E1D5F9E8D /* NetflixTab.swift */,
+				04E321777315ACAC404D3851 /* StreamingService.swift */,
+				FB2A15B4FBE941EBBDA9D609 /* YouTubeDestination.swift */,
+				6A44D3464230845C309F5D41 /* YouTubeTab.swift */,
 			);
 			path = Models;
 			sourceTree = "<group>";
@@ -197,9 +366,19 @@
 		CC29EC156E068D85F783565A /* ApertureTests */ = {
 			isa = PBXGroup;
 			children = (
+				D0148158FD27D8E869E156D2 /* Models */,
 				90C89AEE68E78212C9E6753F /* Services */,
 			);
 			path = ApertureTests;
+			sourceTree = "<group>";
+		};
+		D0148158FD27D8E869E156D2 /* Models */ = {
+			isa = PBXGroup;
+			children = (
+				08BEE968554DE048DF560A67 /* ChzzkDestinationTests.swift */,
+				A94538F956440A9A054F34A0 /* StreamingServiceTests.swift */,
+			);
+			path = Models;
 			sourceTree = "<group>";
 		};
 		D26BCDBD190C220A5DF21867 /* Features */ = {
@@ -314,12 +493,32 @@
 			files = (
 				B802731B7DBD26102ABECF70 /* ApertureApp.swift in Sources */,
 				46F33CF937ED4DFCA34DE085 /* BrandMarkView.swift in Sources */,
+				C35FC844252BF228F83F3AE3 /* ChzzkCatalogReader.swift in Sources */,
+				A199E6D83576B126FF617EC8 /* ChzzkChannel.swift in Sources */,
+				8F6FAF243A01F753360F83A3 /* ChzzkChat.swift in Sources */,
+				E6178909E9230E4DB41DE4FB /* ChzzkChatWindow.swift in Sources */,
+				27C35B49E0E332966D9B27E2 /* ChzzkDestination.swift in Sources */,
+				8BB9720A0E8C9A3F89260F14 /* ChzzkExperienceView.swift in Sources */,
+				6249C92260265169C01CA9B0 /* ChzzkPageTreatments.swift in Sources */,
+				75740E736429C42C918D5A2F /* ChzzkPlayer.swift in Sources */,
+				86DD1CDB2A3980B492EA6941 /* ChzzkPlayerSettings.swift in Sources */,
+				6B8224DA26FEA535C5681D61 /* ChzzkTab.swift in Sources */,
+				74EBB2A262F8598E9E499D73 /* ChzzkURLPolicy.swift in Sources */,
+				825EAD2D154EF0735CBB2367 /* ChzzkWebSession.swift in Sources */,
 				C20552658F1152BB994EDBBD /* CinemaSpaceView.swift in Sources */,
 				D1D741446AAAF5C31116DCF1 /* DesignTokens.swift in Sources */,
 				EB4B4ACE32FCCE8725D0DD78 /* NativeCatalogView.swift in Sources */,
+				E7A27F78A6564F04B311DC4F /* NativeChzzkChatView.swift in Sources */,
+				4FB7172C15BBF32EC9768FE4 /* NativeChzzkGridView.swift in Sources */,
+				CAFEADEFA8851F9CF01C2EA2 /* NativeChzzkTransportView.swift in Sources */,
 				7A971A8C8A85C2FBB9183180 /* NativePlayerControlsView.swift in Sources */,
+				655B88C1E9088146784D1FBD /* NativeProfileChooserView.swift in Sources */,
 				351FB53C3EF9C762DB86E62E /* NativeTitleDetailView.swift in Sources */,
 				FBC9E69DA07BA6D43565D00D /* NativeVideoHandoff.swift in Sources */,
+				B38A6B55EB9BE4475FF0106B /* NativeYouTubeFeedView.swift in Sources */,
+				0CB5A9D35BF0BEDDE95CA487 /* NativeYouTubeShortsView.swift in Sources */,
+				053E87ADFEA729C6270AB507 /* NativeYouTubeTransportView.swift in Sources */,
+				A603F69D89EB804674418B8A /* NativeYouTubeWatchView.swift in Sources */,
 				F852FD9326EDCE5E421DFB91 /* NetflixCatalogHarvest.swift in Sources */,
 				3175E9A1AE030C77921895EC /* NetflixCatalogReader.swift in Sources */,
 				A031A2B99EFAD91A8566D5EC /* NetflixCatalogSnapshot.swift in Sources */,
@@ -330,14 +529,33 @@
 				AA50266066C00CE409914157 /* NetflixPageTreatments.swift in Sources */,
 				05359EA99865A70D8ADCE0FF /* NetflixPlayerAPI.swift in Sources */,
 				1B86FF749245C36B3186B080 /* NetflixPlayerMetadata.swift in Sources */,
+				172D713FB01E8919FFC7178D /* NetflixProfiles.swift in Sources */,
 				6462B2270B5B312340A16CCC /* NetflixRowScrolling.swift in Sources */,
 				EBD9DD2DD90596F9BED2E705 /* NetflixTab.swift in Sources */,
 				08015F9C99AE7815E79F94FB /* NetflixTitlePresentation.swift in Sources */,
 				5A5E841794F0FEED341BFB12 /* NetflixTrackMenu.swift in Sources */,
 				6A2D6C9B6214F423317C533E /* NetflixURLPolicy.swift in Sources */,
 				ABA85EAF9AAE0EFC0ACD8A07 /* NetflixWebSession.swift in Sources */,
-				473DCA45E89A7589D70283EA /* PersistentNetflixWebView.swift in Sources */,
+				F2A7EDD161E88DAE476325E9 /* PersistentWebView.swift in Sources */,
+				74890A0B6E1B04C871A04190 /* PersistentYouTubeWebView.swift in Sources */,
 				3F0C248CD1743BE25B0518CF /* RootView.swift in Sources */,
+				FB19DC8D709FED12CC0D1D4F /* StreamingService.swift in Sources */,
+				7F82113BD52A0519C05F4F0D /* YouTubeCatalogReader.swift in Sources */,
+				E577F9FE4D149C4BCDCB32C8 /* YouTubeDestination.swift in Sources */,
+				B04891166F7EBA3B1485D92D /* YouTubeExperienceView.swift in Sources */,
+				858A09ED08A671DDBF75ADEA /* YouTubeHero.swift in Sources */,
+				2DCF076CE391B5766EA82263 /* YouTubeNowPlayingBar.swift in Sources */,
+				AB3B57B2ADE3FD2BCC3960A2 /* YouTubePageTreatments.swift in Sources */,
+				8F344B2DDADFF72AC8EE7147 /* YouTubePlayerAPI.swift in Sources */,
+				B9D4056D4851A06037114A36 /* YouTubePlaylists.swift in Sources */,
+				7DFC73AC70451B0DCC08ADAE /* YouTubeShortsReader.swift in Sources */,
+				7D9D96A6EACD4B1FE0FCD839 /* YouTubeSignInSheet.swift in Sources */,
+				E7DB4892F6E1B6FC21707A3F /* YouTubeSurfaceTap.swift in Sources */,
+				0AE1D1B470414E159232D1EB /* YouTubeTab.swift in Sources */,
+				FF1464661283D01D409B8F86 /* YouTubeTrackMenu.swift in Sources */,
+				AB9B2DDD9BFAA05A07E148D0 /* YouTubeURLPolicy.swift in Sources */,
+				2B04A359DAAD001EA168AD27 /* YouTubeWatchReader.swift in Sources */,
+				BF952CCBE20860AD6670E3FD /* YouTubeWebSession.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -345,8 +563,26 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				36782C28940211D2FD5345AB /* ChzzkCatalogReaderTests.swift in Sources */,
+				4102AD022CEA263EA57D1C9C /* ChzzkChannelTests.swift in Sources */,
+				AE2617129BDBF0CA51BECFB8 /* ChzzkChatTests.swift in Sources */,
+				7BC59EBE89B76CF4A5491566 /* ChzzkDestinationTests.swift in Sources */,
+				F645ED1C95BB7D5A66981F50 /* ChzzkPageTreatmentsTests.swift in Sources */,
+				641E2EB279E8E5A2662CA8A4 /* ChzzkPlayerSettingsTests.swift in Sources */,
+				99841404DBD2ABD4609F3A54 /* ChzzkURLPolicyTests.swift in Sources */,
+				A40C6182BCD7269ABBEC6C88 /* NetflixCatalogReaderTests.swift in Sources */,
+				931B0CA14A251033AB0B2375 /* NetflixDefaultsMigrationTests.swift in Sources */,
 				6F3BAC235AEA0A1373AB8E2C /* NetflixPageTreatmentsTests.swift in Sources */,
+				66EA384C34974B9C88904E60 /* NetflixProfilesTests.swift in Sources */,
 				DE82C054CDC29DD98CEF372D /* NetflixURLPolicyTests.swift in Sources */,
+				E352014CA22CB18FDF956C91 /* StreamingServiceTests.swift in Sources */,
+				023CA61B146423CD39C14F91 /* YouTubeCatalogReaderTests.swift in Sources */,
+				3EB8C35E8DD308AF537E2730 /* YouTubePageTreatmentsTests.swift in Sources */,
+				3E8610883D159EF75D8AC264 /* YouTubePlayerAPITests.swift in Sources */,
+				7AA4C94BA60977C48A9A62C8 /* YouTubeShortsReaderTests.swift in Sources */,
+				4478C04366F7E3E55871A051 /* YouTubeTrackMenuTests.swift in Sources */,
+				6815A6D0909A30AF1BA7A3BD /* YouTubeURLPolicyTests.swift in Sources */,
+				ED1916F494C18BAAEE2B8EFD /* YouTubeWatchReaderTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

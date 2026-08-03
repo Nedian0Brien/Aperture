@@ -34,7 +34,7 @@ import WebKit
 enum NetflixRowScrolling {
     /// UserDefaults key for the switch. Registered `true` at session init;
     /// Settings exposes it as "Scrollable Rows".
-    nonisolated static let defaultsKey = "web.rowScrolling"
+    nonisolated static let defaultsKey = "netflix.rowScrolling"
 
     static var userScript: WKUserScript {
         WKUserScript(

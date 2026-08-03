@@ -148,7 +148,73 @@ final class NetflixWebSession: NSObject {
         isCinemaOpen = open
     }
 
-    private static let dimmingKey = "web.dimSurroundings"
+    private static let dimmingKey = "netflix.dimSurroundings"
+    private static let rowScrollingRetiredKey = "netflix.rowScrolling.retired"
+
+    /// These keys date from when the app wrapped one service, so they were
+    /// written unnamespaced: `web.pageTreatments`, `web.nativeRows` and the
+    /// rest. Two services later that prefix means nothing and is the obvious
+    /// name for a future one to reach for. See `FRAGMENTATION.md`.
+    ///
+    /// **Copied rather than renamed.** Every one of these is a preference
+    /// somebody may have set deliberately — `rowScrolling` in particular is
+    /// *off* for a reason, and its companion marker records that it has already
+    /// been switched off once. Renaming the constant alone would have silently
+    /// reset all of them to their defaults on the next launch.
+    static let renamedKeys = [
+        "web.pageTreatments": NetflixPageTreatments.defaultsKey,
+        "web.rowScrolling": NetflixRowScrolling.defaultsKey,
+        "web.nativeRows": NetflixCatalogReader.defaultsKey,
+        "web.dimSurroundings": dimmingKey,
+        "web.rowScrolling.retired": rowScrollingRetiredKey
+    ]
+
+    /// What to write and what to drop, given whatever the old keys hold.
+    ///
+    /// **Pure, and that is deliberate.** The obvious shape for this is a method
+    /// that reads and writes `defaults` directly, and it cannot be tested:
+    /// the test host is the app itself, so by the time a test runs, the real
+    /// `NetflixWebSession` has already written these very keys into the app's
+    /// own domain — and a scratch `UserDefaults` suite still searches that
+    /// domain. Every assertion about "this key is unset" was answered by the
+    /// host app instead of by the store under test. So the decision is separated
+    /// from the store, and the decision is what the suite covers.
+    ///
+    /// A key absent from `stored` yields no write at all. That matters more than
+    /// it looks: writing a `false` for a key nobody ever set would turn a
+    /// registered default of `true` into a stored `false`, switching page
+    /// treatments and the native rows off for every viewer who had never touched
+    /// either.
+    static func namespacedMigration(
+        from stored: [String: Any]
+    ) -> (writes: [String: Any], removals: [String]) {
+        var writes: [String: Any] = [:]
+        var removals: [String] = []
+        for (old, new) in renamedKeys {
+            guard let value = stored[old] else { continue }
+            writes[new] = value
+            removals.append(old)
+        }
+        return (writes, removals)
+    }
+
+    /// Runs before anything is read. The old keys are cleared as it goes, so a
+    /// second launch finds nothing to carry and this becomes a no-op — no
+    /// marker needed, and no way for it to fire again over a preference the
+    /// viewer has since changed.
+    static func migrateUnnamespacedKeys(in defaults: UserDefaults) {
+        var stored: [String: Any] = [:]
+        for old in renamedKeys.keys {
+            if let value = defaults.object(forKey: old) { stored[old] = value }
+        }
+        let plan = namespacedMigration(from: stored)
+        for (key, value) in plan.writes { defaults.set(value, forKey: key) }
+        for key in plan.removals { defaults.removeObject(forKey: key) }
+    }
+
+    private func migrateUnnamespacedKeys() {
+        Self.migrateUnnamespacedKeys(in: defaults)
+    }
 
     /// The shape the window should take, when the picture has one to give it.
     ///
@@ -172,6 +238,13 @@ final class NetflixWebSession: NSObject {
     @ObservationIgnored private var didRunPlayerAPISurvey = false
 #endif
     @ObservationIgnored private var webViewStorage: WKWebView?
+    /// Offscreen, and the reason the detail sheet is the same sheet on every
+    /// tab. See `obtainDetailWebView`.
+    @ObservationIgnored private var detailWebViewStorage: WKWebView?
+    /// Whichever web view is holding the modal the sheet is showing. Play, My
+    /// List, the season menu and "회차 더 보기" all press what is in *that*
+    /// page rather than assuming it is the browse one.
+    @ObservationIgnored private var modalWebView: WKWebView?
     @ObservationIgnored private var webViewObservations: [NSKeyValueObservation] = []
     private var pendingURL: URL?
     private(set) var isPageTreatmentsEnabled = true
@@ -185,16 +258,65 @@ final class NetflixWebSession: NSObject {
     /// anything. Until then the browse surface waits behind a loading view
     /// rather than showing the web page it is about to replace.
     private(set) var didAttemptCatalogue = false
+    /// The reader has given up on this route. The surface says so and offers
+    /// to try again — it never hands the viewer Netflix's own page, which is
+    /// what used to happen and is how a tap ended up in the web carousel.
+    private(set) var isCatalogueUnreadable = false
     /// The title the detail sheet is showing, read out of Netflix's modal.
     var titleDetail: NetflixCatalogReader.TitleDetail?
+    /// The episodes of that title, when it is a series.
+    ///
+    /// Kept beside `titleDetail` rather than inside it because `sheet(item:)`
+    /// builds its content from the item once: a value swapped underneath the
+    /// same identity does not redraw the sheet. The session is observed, so a
+    /// season change does.
+    private(set) var titleEpisodes: [NetflixCatalogReader.Episode] = []
+    /// Empty for a single-season series — Netflix draws a name rather than a
+    /// dropdown then, and there is nothing to choose between.
+    private(set) var titleSeasons: [NetflixCatalogReader.Season] = []
+    /// What Netflix's own header reads: "시즌 2", "리미티드 시리즈".
+    private(set) var titleSeasonLabel = ""
+    /// Whether Netflix's own expander is still under its list — it renders ten
+    /// episodes and keeps the rest behind it. This is Netflix's answer rather
+    /// than a count the app keeps, so the list can never run out quietly.
+    private(set) var hasMoreEpisodes = false
+    private(set) var isLoadingEpisodes = false
+    private(set) var isExpandingEpisodes = false
+    /// The bottom half of Netflix's own modal, which the sheet used to leave
+    /// out entirely.
+    private(set) var titleTrailers: [NetflixCatalogReader.Trailer] = []
+    private(set) var titleRelated: [NetflixCatalogReader.RelatedTitle] = []
+    private(set) var titleRating: NetflixCatalogReader.Rating = .none
+    private(set) var canRateTitle = false
     private(set) var isOpeningTitle = false
+    /// True while Netflix is asking who is watching.
+    ///
+    /// The chooser has to be seen and pressed, so every native surface stands
+    /// down for it — the loading view most of all, which used to cover it for
+    /// twenty-five seconds and then hand it over anyway.
+    private(set) var isChoosingProfile = false
+    /// Who is watching and who else could be, read off whichever of Netflix's
+    /// two profile surfaces is in the page.
+    private(set) var profiles: [NetflixProfiles.Profile] = []
+    private(set) var isSwitchingProfile = false
+    var currentProfile: NetflixProfiles.Profile? { profiles.first { $0.isCurrent } }
+    /// Netflix's own genres for the route showing, and what it calls that
+    /// route. Empty away from a genre page, which is the only place Netflix
+    /// offers the menu at all.
+    private(set) var genres: [NetflixCatalogReader.Genre] = []
+    private(set) var currentGenreName = ""
     private(set) var extendingRowID: String?
     /// Rows that answered a page-forward with nothing new. Netflix reports no
     /// row length, so the end is only discoverable by hitting it.
     private(set) var exhaustedRowIDs: Set<String> = []
-    @ObservationIgnored private var didScheduleCatalogueRead = false
-    /// Set when the page asks the app to present a title; drives the sheet.
-    var presentedTitleID: String?
+    /// The browse route the catalogue on screen was read from, and the one a
+    /// read is in flight for. Nil means the next browse route reads.
+    @ObservationIgnored private var catalogueReadPath: String?
+    @ObservationIgnored private var profileReadPath: String?
+    /// The title whose detail could not be read, in the page or offscreen.
+    /// The sheet says so and offers to try again; it never opens Netflix's own
+    /// page in its place.
+    var titleReadFailure: NetflixCatalogReader.Tile?
     private var didRequestStart = false
     private var didStart = false
     private var consecutiveProcessTerminations = 0
@@ -217,6 +339,8 @@ final class NetflixWebSession: NSObject {
 
         super.init()
 
+        migrateUnnamespacedKeys()
+
         defaults.register(defaults: [
             NetflixPageTreatments.defaultsKey: true,
             // Off: rebuilding the row as a scroll view moves pixels but not
@@ -231,9 +355,9 @@ final class NetflixWebSession: NSObject {
         // desync came to light. A stored preference survives a change of
         // default, so anyone who used those builds is switched back once —
         // leaving it on can open the wrong title.
-        if defaults.bool(forKey: "web.rowScrolling.retired") == false {
+        if defaults.bool(forKey: Self.rowScrollingRetiredKey) == false {
             defaults.set(false, forKey: NetflixRowScrolling.defaultsKey)
-            defaults.set(true, forKey: "web.rowScrolling.retired")
+            defaults.set(true, forKey: Self.rowScrollingRetiredKey)
         }
 
         isPageTreatmentsEnabled = defaults.bool(forKey: NetflixPageTreatments.defaultsKey)
@@ -381,20 +505,47 @@ final class NetflixWebSession: NSObject {
     /// A title tap opens the app's own sheet; a play press inside it comes
     /// back here, because this web view owns the session, the native player
     /// handoff and cinema dimming — nothing else ever plays.
+    ///
+    /// `open` arrives from a page the viewer should not have been able to
+    /// reach, and it used to be answered with Netflix's own `/title/<id>` in a
+    /// web sheet. It is answered natively now: the modal is read offscreen and
+    /// the app's sheet is what opens, the same as a tap on a native tile.
     private func handleTitleRequest(_ request: NetflixTitlePresentation.Request) {
         switch request {
         case .open(let id):
-            presentedTitleID = id
+            openTitle(NetflixCatalogReader.Tile(jbv: id, title: "", artwork: nil, kind: .standard))
         case .play(let id):
-            presentedTitleID = nil
             load(NetflixURLPolicy.makeURL(path: "/watch/\(id)"))
         }
+    }
+
+    /// The web view a title's detail is read from when it cannot be opened in
+    /// the browse page.
+    ///
+    /// Netflix's legacy rows link straight to `/watch/`, so there is no
+    /// `jbv=` tile to press on four of the six tabs — and on `/browse` a tile
+    /// paged out of its row is gone from the DOM. Both used to hand the viewer
+    /// Netflix's own web page instead of the app's sheet.
+    ///
+    /// `/title/<id>` renders the same DETAIL_MODAL, so this loads it offscreen
+    /// and reads it. It is never shown and never plays: it carries
+    /// `detailScript`, which takes any `/watch/` press and hands the id to the
+    /// main web view, because that is the one that owns the session, the
+    /// player handoff and cinema dimming.
+    ///
+    /// One instance, reused. A second `WKWebView` costs memory, and the sheet
+    /// used to build one per presentation anyway.
+    private func obtainDetailWebView() -> WKWebView {
+        if let detailWebViewStorage { return detailWebViewStorage }
+        let webView = makeTitleDetailWebView(titleID: nil)
+        detailWebViewStorage = webView
+        return webView
     }
 
     /// The sheet's own web view. It shares `WKWebsiteDataStore.default()`, so
     /// the sign-in and DRM material live in one place regardless of how many
     /// surfaces the app puts on screen.
-    func makeTitleDetailWebView(titleID: String) -> WKWebView {
+    func makeTitleDetailWebView(titleID: String?) -> WKWebView {
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = .default()
         configuration.defaultWebpagePreferences.allowsContentJavaScript = true
@@ -423,7 +574,11 @@ final class NetflixWebSession: NSObject {
 #if DEBUG
         webView.isInspectable = true
 #endif
-        webView.load(URLRequest(url: NetflixURLPolicy.makeURL(path: "/title/\(titleID)")))
+        // Nil for the offscreen reader, which is handed a title per open
+        // rather than built around one.
+        if let titleID {
+            webView.load(URLRequest(url: NetflixURLPolicy.makeURL(path: "/title/\(titleID)")))
+        }
         return webView
     }
 
@@ -609,69 +764,154 @@ final class NetflixWebSession: NSObject {
 
     /// Opens a title's detail as a real sheet.
     ///
-    /// Netflix's modal is opened in the page but never shown — it is only the
-    /// source of the text. What the viewer gets is a SwiftUI sheet, which is
-    /// what a detail-of-this-thing should be on visionOS, and it means the
-    /// page never has to be revealed. Revealing it was what made the
-    /// catalogue appear to jump: the page sits at its own scroll position,
-    /// nothing like where the native rows were.
+    /// Netflix's modal is opened but never shown — it is only the source of
+    /// the text. What the viewer gets is a SwiftUI sheet, which is what a
+    /// detail-of-this-thing should be on visionOS, and it means no page has to
+    /// be revealed. Revealing one was what made the catalogue appear to jump:
+    /// the page sits at its own scroll position, nothing like where the native
+    /// rows were.
+    ///
+    /// **Two ways in, and the second is why this is the same sheet on every
+    /// tab.** Pressing a live tile opens the modal in the browse page, which
+    /// is cheap and leaves the page where it is — but only `/browse` and
+    /// `/search` have `jbv=` tiles to press. Netflix's legacy rows link
+    /// straight to `/watch/`, and a tile paged out of its row is gone from the
+    /// DOM either way. Both used to hand the viewer Netflix's own web page
+    /// instead. Now they read the same modal from `/title/<id>` in a web view
+    /// that is never shown.
     ///
     /// The modal stays open behind the sheet so its play button can be
     /// pressed, and is closed through its own close button on dismiss.
     func openTitle(_ tile: NetflixCatalogReader.Tile) {
         Task {
-            guard let webView = webViewStorage else {
-                presentedTitleID = tile.jbv
-                return
-            }
             isOpeningTitle = true
             defer { isOpeningTitle = false }
+            // The last title's episodes must not survive into this one's
+            // sheet, which opens the moment the read lands.
+            clearEpisodes()
 
-            let result = try? await webView.callAsyncJavaScript(
-                NetflixCatalogReader.openTitleSource,
-                arguments: ["id": tile.jbv],
-                in: nil,
-                contentWorld: .defaultClient
-            )
-            struct Read: Decodable {
-                let ok: Bool
-                let storyArt: String?
-                let titleLogo: String?
-                let facts: String?
-                let supplemental: String?
-                let synopsis: String?
-                let genres: String?
-                let cast: String?
-                let hasPlay: Bool?
-                let hasMyList: Bool?
-            }
-            guard let json = result as? String,
-                  let data = json.data(using: .utf8),
-                  let read = try? JSONDecoder().decode(Read.self, from: data),
-                  read.ok else {
-                // The tile has been paged out of its row, so Netflix cannot be
-                // asked about it. The web sheet loads /title/<id> and always
-                // works.
-                catalogLog("tile \(tile.jbv) is no longer on the page — using the web sheet")
-                presentedTitleID = tile.jbv
+            if let webView = webViewStorage,
+               let json = await readModalInPage(webView, id: tile.jbv) {
+                modalWebView = webView
+                present(tile: tile, json: json, openedInPage: true)
                 return
             }
 
-            titleDetail = NetflixCatalogReader.TitleDetail(
-                id: tile.jbv,
-                name: tile.title,
-                storyArt: read.storyArt.flatMap(URL.init(string:)) ?? tile.artwork,
-                titleLogo: read.titleLogo.flatMap(URL.init(string:)),
-                facts: read.facts ?? "",
-                supplemental: read.supplemental ?? "",
-                synopsis: read.synopsis ?? "",
-                genres: read.genres ?? "",
-                cast: read.cast ?? "",
-                hasPlay: read.hasPlay ?? false,
-                hasMyList: read.hasMyList ?? false
-            )
-            catalogLog("read detail for \(tile.jbv)")
+            catalogLog("tile \(tile.jbv) has no modal to press — reading /title/\(tile.jbv)")
+            guard let json = await readModalOffscreen(id: tile.jbv) else {
+                // Netflix answered neither way. There is deliberately no web
+                // sheet to fall back to: handing the viewer Netflix's own page
+                // is the thing this surface exists to avoid.
+                catalogLog("tile \(tile.jbv): no modal either way")
+                titleReadFailure = tile
+                return
+            }
+            modalWebView = detailWebViewStorage
+            present(tile: tile, json: json, openedInPage: false)
         }
+    }
+
+    /// Presses the tile and reads what opens. Nil when there is no tile to
+    /// press, which is the common case away from `/browse` and `/search`.
+    private func readModalInPage(_ webView: WKWebView, id: String) async -> String? {
+        let result = try? await webView.callAsyncJavaScript(
+            NetflixCatalogReader.openTitleSource,
+            arguments: ["id": id],
+            in: nil,
+            contentWorld: .defaultClient
+        )
+        guard let json = result as? String, Self.modalReadSucceeded(json) else { return nil }
+        return json
+    }
+
+    /// Loads `/title/<id>` in the offscreen reader and reads the modal it
+    /// renders. Measured to be the same DETAIL_MODAL the browse page shows,
+    /// episode selector and all.
+    private func readModalOffscreen(id: String) async -> String? {
+        let webView = obtainDetailWebView()
+        webView.load(URLRequest(url: NetflixURLPolicy.makeURL(path: "/title/\(id)")))
+        // The reader's own poll covers the load; there is no navigation
+        // callback worth waiting on here, because Netflix routes the modal in
+        // after `didFinish` anyway.
+        let result = try? await webView.callAsyncJavaScript(
+            NetflixCatalogReader.readModalSource,
+            arguments: [:],
+            in: nil,
+            contentWorld: .defaultClient
+        )
+        guard let json = result as? String, Self.modalReadSucceeded(json) else { return nil }
+        return json
+    }
+
+    private static func modalReadSucceeded(_ json: String) -> Bool {
+        struct Read: Decodable { let ok: Bool }
+        guard let data = json.data(using: .utf8),
+              let read = try? JSONDecoder().decode(Read.self, from: data) else { return false }
+        return read.ok
+    }
+
+    private func present(tile: NetflixCatalogReader.Tile, json: String, openedInPage: Bool) {
+        struct Read: Decodable {
+            let storyArt: String?
+            let titleLogo: String?
+            let facts: String?
+            let supplemental: String?
+            let synopsis: String?
+            let genres: String?
+            let cast: String?
+            let name: String?
+            let hasPlay: Bool?
+            let hasMyList: Bool?
+        }
+        guard let data = json.data(using: .utf8),
+              let read = try? JSONDecoder().decode(Read.self, from: data) else { return }
+
+        // The episodes ride back on the same read — a series' detail is mostly
+        // its episode list, and a second round trip would be one the viewer
+        // watches happen.
+        if let list = NetflixCatalogReader.decodeEpisodes(json: json) {
+            titleSeasonLabel = list.label
+            titleSeasons = list.seasons
+            titleEpisodes = list.episodes
+            hasMoreEpisodes = list.canExpand
+            catalogLog("episodes: \(list.episodes.count), seasons: \(list.seasons.count),"
+                + " selector \(list.sawSelector ? "found" : "absent") after \(list.waitedMs)ms"
+                // Netflix's episode list has no marker for a finished episode
+                // — one state rule in its whole stylesheet, `.episode-item
+                // .current`, and no watched class anywhere — so the app reads
+                // "seen" off a bar that has run out. Whether Netflix keeps
+                // drawing one that far is what this counts.
+                + ", bars on \(list.episodes.filter { $0.progress != nil }.count)"
+                + " (\(list.episodes.filter { $0.watched == .finished }.count) full)")
+        } else {
+            catalogLog("episodes: the read did not decode")
+        }
+
+        if let extras = NetflixCatalogReader.decodeExtras(json: json) {
+            titleTrailers = extras.trailers
+            titleRelated = extras.related
+            titleRating = extras.rating
+            canRateTitle = extras.canRate
+        }
+
+        titleDetail = NetflixCatalogReader.TitleDetail(
+            id: tile.jbv,
+            // The tile's own name where there is one — a gallery card and a
+            // legacy card both carry it. `/title/<id>` has it as text, which
+            // is the fallback for a tile that came without one.
+            name: tile.title.isEmpty ? (read.name ?? "") : tile.title,
+            storyArt: read.storyArt.flatMap(URL.init(string:)) ?? tile.artwork,
+            titleLogo: read.titleLogo.flatMap(URL.init(string:)),
+            facts: read.facts ?? "",
+            supplemental: read.supplemental ?? "",
+            synopsis: read.synopsis ?? "",
+            genres: read.genres ?? "",
+            cast: read.cast ?? "",
+            hasPlay: read.hasPlay ?? false,
+            hasMyList: read.hasMyList ?? false
+        )
+        catalogLog("read detail for \(tile.jbv) \(openedInPage ? "in page" : "offscreen")"
+            + " — \(titleEpisodes.count) episodes, \(titleSeasons.count) seasons")
     }
 
     private func handlePlayerPhase(_ phase: NetflixPlayerBridge.Phase) {
@@ -760,13 +1000,199 @@ final class NetflixWebSession: NSObject {
         )
     }
 
+    /// Starts one episode of the series the sheet is showing.
+    ///
+    /// Netflix's own play button resumes wherever it decides; choosing an
+    /// episode is the one thing the sheet can ask for that the modal has no
+    /// button for. The id is Netflix's own, read off the episode's tracking
+    /// context, so this is the same `/watch/<id>` the page would have gone to
+    /// had its row been clicked — the app is not addressing anything Netflix
+    /// did not already hand it. The web sheet's episode links have taken this
+    /// path since `NetflixTitlePresentation`.
+    func playEpisode(_ episode: NetflixCatalogReader.Episode) {
+        // Before the navigation, for the same reason `playTitleDetail` does
+        // it: Netflix only shows the name for the first seconds of playback.
+        let name = titleDetail?.name ?? episode.name
+        supplyPlayerMetadata(
+            title: name,
+            subtitle: episode.name,
+            artwork: episode.still?.absoluteString ?? titleDetail?.storyArt?.absoluteString ?? ""
+        )
+        nowPlaying = NowPlaying(
+            name: name,
+            facts: [titleSeasonLabel, episode.name].filter { $0.isEmpty == false }.joined(separator: " · "),
+            synopsis: episode.synopsis
+        )
+        titleDetail = nil
+        clearEpisodes()
+        load(NetflixURLPolicy.makeURL(path: "/watch/\(episode.id)"))
+    }
+
+    /// Shows another season in the still-open modal and reads it back.
+    ///
+    /// The index is Netflix's own menu position, which is where the season
+    /// came from — see `NetflixCatalogReader.selectSeasonSource`.
+    func selectSeason(_ index: Int) async {
+        guard let webView = modalWebView, isLoadingEpisodes == false else { return }
+        isLoadingEpisodes = true
+        defer { isLoadingEpisodes = false }
+
+        let result = try? await webView.callAsyncJavaScript(
+            NetflixCatalogReader.selectSeasonSource,
+            arguments: ["index": index],
+            in: nil,
+            contentWorld: .defaultClient
+        )
+        guard let json = result as? String,
+              let list = NetflixCatalogReader.decodeEpisodes(json: json),
+              list.episodes.isEmpty == false else {
+            // The season that was showing is still showing, which is a worse
+            // outcome than the one asked for but better than an empty list.
+            catalogLog("season \(index): nothing came back")
+            return
+        }
+        titleSeasonLabel = list.label
+        // A season change does not re-read the menu — the season list cannot
+        // change within a title, and asking again costs a round trip through
+        // Netflix's dropdown for an answer already held.
+        if list.seasons.isEmpty == false { titleSeasons = list.seasons }
+        titleEpisodes = list.episodes
+        hasMoreEpisodes = list.canExpand
+        catalogLog("season \(index): \(list.episodes.count) episodes,"
+            + " more: \(list.canExpand)")
+    }
+
+    /// Presses Netflix's own "회차 더 보기" once and appends what it revealed.
+    ///
+    /// Netflix renders ten episodes and keeps the rest behind that button, and
+    /// this is the viewer's press rather than the app's — the same bargain
+    /// `extendRow` makes with a catalogue row. Pressing it on their behalf
+    /// would mean guessing how many presses are enough, and a guess that is
+    /// too low truncates a season without saying so.
+    func expandEpisodes() async {
+        guard let webView = modalWebView,
+              hasMoreEpisodes,
+              isExpandingEpisodes == false,
+              isLoadingEpisodes == false else { return }
+
+        isExpandingEpisodes = true
+        defer { isExpandingEpisodes = false }
+
+        let result = try? await webView.callAsyncJavaScript(
+            NetflixCatalogReader.expandEpisodesSource,
+            arguments: [:],
+            in: nil,
+            contentWorld: .defaultClient
+        )
+        guard let json = result as? String,
+              let list = NetflixCatalogReader.decodeEpisodes(json: json) else {
+            catalogLog("expand episodes: nothing came back")
+            return
+        }
+
+        // Netflix revealed the whole season in one press every time it was
+        // measured, so the read is normally a superset of what is on screen.
+        // Appending rather than replacing keeps the list intact if a page ever
+        // answers with only the part it just added.
+        let known = Set(titleEpisodes.map(\.id))
+        titleEpisodes.append(contentsOf: list.episodes.filter { known.contains($0.id) == false })
+        hasMoreEpisodes = list.canExpand
+        catalogLog("expand episodes: now \(titleEpisodes.count), more: \(list.canExpand)")
+    }
+
+    /// Rates the title through Netflix's own popover, which is the only place
+    /// a rating can be set from — there is no addressable control otherwise.
+    func rateTitle(_ rating: NetflixCatalogReader.Rating) {
+        guard let webView = modalWebView, let button = rating.buttonName else { return }
+        // Optimistic: Netflix redraws its own icon, but the sheet is in front
+        // of the page and a control that waits a round trip to answer reads as
+        // a control that missed.
+        titleRating = rating
+        Task {
+            let result = try? await webView.callAsyncJavaScript(
+                NetflixCatalogReader.rateSource,
+                arguments: ["which": button],
+                in: nil,
+                contentWorld: .defaultClient
+            )
+            if (result as? Bool) != true {
+                catalogLog("rating \(rating.rawValue): Netflix's own control is gone")
+            }
+        }
+    }
+
+    /// Plays a trailer or extra. Netflix's own id, so this is the same
+    /// `/watch/<id>` its own card would have gone to.
+    func playTrailer(_ trailer: NetflixCatalogReader.Trailer) {
+        supplyPlayerMetadata(
+            title: titleDetail?.name ?? trailer.name,
+            subtitle: trailer.name,
+            artwork: trailer.still?.absoluteString ?? ""
+        )
+        nowPlaying = NowPlaying(
+            name: titleDetail?.name ?? trailer.name,
+            facts: trailer.name,
+            synopsis: ""
+        )
+        titleDetail = nil
+        clearEpisodes()
+        load(NetflixURLPolicy.makeURL(path: "/watch/\(trailer.id)"))
+    }
+
+    /// Opens one of "함께 시청된 콘텐츠". These carry no name — Netflix draws
+    /// the row artwork-led — so the tile goes in without one and the modal
+    /// reader's own name fallback supplies it.
+    func openRelated(_ related: NetflixCatalogReader.RelatedTitle) {
+        openTitle(
+            NetflixCatalogReader.Tile(
+                jbv: related.id,
+                title: "",
+                artwork: related.still,
+                kind: .standard
+            )
+        )
+    }
+
+    private func clearEpisodes() {
+        titleEpisodes = []
+        titleSeasons = []
+        titleSeasonLabel = ""
+        hasMoreEpisodes = false
+        titleTrailers = []
+        titleRelated = []
+        titleRating = .none
+        canRateTitle = false
+        // Every caller that presses the modal captures its web view before
+        // this runs, so dropping the reference here is safe and keeps a stale
+        // one from outliving the sheet.
+        modalWebView = nil
+        releaseDetailWebView()
+    }
+
+    /// Unloads the offscreen reader once its modal is no longer the sheet's.
+    ///
+    /// `/title/<id>` autoplays a trailer into a `previewModal--player_container`
+    /// — muted, but decoding — and leaving one running behind the app for a
+    /// page nobody is looking at is not something to find out about later.
+    /// Netflix's own close button is no use here: measured on that page it
+    /// leaves both the URL and the modal exactly where they were, because the
+    /// modal *is* the page.
+    private func releaseDetailWebView() {
+        guard let detailWebViewStorage,
+              detailWebViewStorage.url != nil else { return }
+        detailWebViewStorage.loadHTMLString("", baseURL: nil)
+    }
+
     func addTitleDetailToMyList() {
         pressModalButton("myList", dismissing: false)
     }
 
     private func pressModalButton(_ which: String, dismissing: Bool) {
-        guard let webView = webViewStorage else { return }
-        if dismissing { titleDetail = nil }
+        guard let webView = modalWebView else { return }
+        if dismissing {
+            titleDetail = nil
+            clearEpisodes()
+        }
         Task {
             _ = try? await webView.callAsyncJavaScript(
                 NetflixCatalogReader.pressModalPlaySource,
@@ -781,7 +1207,12 @@ final class NetflixWebSession: NSObject {
     /// close button so its router and the URL stay in agreement.
     func closeTitleDetail() {
         titleDetail = nil
-        guard let webView = webViewStorage else { return }
+        // Captured before `clearEpisodes` drops it, and only pressed when the
+        // modal was opened in the browse page — the offscreen reader is
+        // unloaded instead, which `clearEpisodes` does.
+        let webView = modalWebView == webViewStorage ? webViewStorage : nil
+        clearEpisodes()
+        guard let webView else { return }
         Task {
             _ = try? await webView.callAsyncJavaScript(
                 NetflixCatalogReader.closeModalSource,
@@ -853,8 +1284,11 @@ final class NetflixWebSession: NSObject {
         if enabled {
             // Turning it back on should re-read rather than show whatever was
             // on screen when it was turned off.
-            didScheduleCatalogueRead = true
-            Task { await refreshCatalogue() }
+            let path = webViewStorage?.url?.path ?? ""
+            catalogueReadPath = Self.isBrowsablePath(path) ? path : nil
+            Task { await readCatalogueOnceSomeoneIsWatching(path: path) }
+        } else {
+            catalogueReadPath = nil
         }
     }
 
@@ -1168,6 +1602,53 @@ final class NetflixWebSession: NSObject {
         schedulePlayerAPICheckIfNeeded()
         scheduleTrackReadIfNeeded()
         scheduleCatalogueReadIfNeeded()
+        scheduleProfileReadIfNeeded()
+    }
+
+    /// Netflix leaves its profile menu in the DOM on every signed-in page, so
+    /// this only has to run when the route changes — and it has to run then,
+    /// because a switch rebuilds the menu around a different current profile.
+    private func scheduleProfileReadIfNeeded() {
+        let path = webViewStorage?.url?.path ?? ""
+        guard path.isEmpty == false, path != profileReadPath else { return }
+        profileReadPath = path
+        Task {
+            await refreshProfiles()
+            await refreshGenres()
+        }
+    }
+
+    /// Reads Netflix's genre menu for the route showing.
+    ///
+    /// The app shipped with two genres hardcoded because that is what its tabs
+    /// needed. Netflix has the rest behind a dropdown, and the list is
+    /// contextual — 21 under 영화, 19 different ones under 시리즈 — so it is
+    /// read per route rather than kept.
+    func refreshGenres() async {
+        guard let webView = webViewStorage else { return }
+        let path = webViewStorage?.url?.path ?? ""
+        guard path.hasPrefix("/browse/genre/") else {
+            genres = []
+            currentGenreName = ""
+            return
+        }
+        let result = try? await webView.callAsyncJavaScript(
+            NetflixCatalogReader.readGenresSource,
+            arguments: [:],
+            in: nil,
+            contentWorld: .defaultClient
+        )
+        guard let json = result as? String,
+              let list = NetflixCatalogReader.decodeGenres(json: json) else { return }
+        genres = list.genres
+        currentGenreName = list.current
+        catalogLog("genres: \(list.genres.count) under \(list.current)")
+    }
+
+    /// Opens one of Netflix's genres. The id came off its own link, so this is
+    /// the route that link would have taken.
+    func openGenre(_ genre: NetflixCatalogReader.Genre) {
+        load(NetflixURLPolicy.makeURL(path: "/browse/genre/\(genre.id)"))
     }
 
     /// Reads the catalogue the first time a browse route settles.
@@ -1177,14 +1658,200 @@ final class NetflixWebSession: NSObject {
     /// earlier version of this never fired for exactly that reason — the
     /// warning was already written a few lines above when it happened.
     private func scheduleCatalogueReadIfNeeded() {
+        guard isNativeRowsEnabled else { return }
+        let path = webViewStorage?.url?.path ?? ""
+        guard Self.isBrowsablePath(path) else { return }
         // Latched synchronously, before the Task exists. KVO fires several
         // times while a route settles, and gating on the async flags let
         // seven reads run at once the first time this shipped.
-        guard isNativeRowsEnabled, didScheduleCatalogueRead == false else { return }
+        //
+        // Latched **per route**, not once per launch. A single latch meant
+        // the rows read from Home were still the rows drawn on Series, and
+        // meant the profile chooser — which is also at /browse — spent the
+        // one read the session was ever going to get.
+        guard catalogueReadPath != path else { return }
+        catalogueReadPath = path
+        // Whatever is on screen belongs to the route being left.
+        catalogue = nil
+        didAttemptCatalogue = false
+        isCatalogueUnreadable = false
+        Task { await readCatalogueOnceSomeoneIsWatching(path: path) }
+    }
+
+    /// Whether the route showing is one the app draws itself.
+    ///
+    /// On these the web view is **never** revealed. The native surface covers
+    /// every state the route can be in — chooser, loading, rows, and a read
+    /// that failed — because the alternative is what the device log caught:
+    /// the reader gave up, Netflix's own carousel came through, and a tap in
+    /// it went to Netflix's own detail page.
+    var isOnBrowsableRoute: Bool {
+        Self.isBrowsablePath(currentURL?.path ?? "")
+    }
+
+    /// Every route the catalogue can be read from. Netflix serves three
+    /// different markups across them and the reader now takes all three; what
+    /// they have in common is that they are lists of titles.
+    private static func isBrowsablePath(_ path: String) -> Bool {
+        path == "/browse" || path.hasPrefix("/browse/")
+            || path == "/latest" || path.hasPrefix("/latest/")
+            || path == "/search" || path.hasPrefix("/search/")
+    }
+
+    /// Holds the browse surface until the page is actually a catalogue, then
+    /// reads it.
+    ///
+    /// **This does not wait on a URL change, and that is the whole point.**
+    /// Netflix's profile chooser is at `/browse`, the same path as the
+    /// catalogue, and choosing a profile does not move the URL — so there is
+    /// no navigation to hang a re-read off. An earlier version asked the page
+    /// once, found neither a chooser nor rows because nothing had rendered
+    /// yet, swept an empty page three times, and gave up. Measured on device:
+    ///
+    /// ```
+    /// ready path=/browse
+    /// [apCatalog] attempt 1 found nothing usable      ← the chooser, unrendered
+    /// [apCatalog] read 0 rows … from /browse
+    /// [apCatalog] attempt 3 found nothing usable
+    /// press id=<null> under=profile-avatar            ← Netflix's own web chooser
+    /// ```
+    ///
+    /// So it polls the page instead. Whatever the page is showing — nothing
+    /// yet, a chooser, or rows — this keeps asking until it is rows, and the
+    /// native surface stays up throughout.
+    private func readCatalogueOnceSomeoneIsWatching(path: String) async {
+        var failedReads = 0
+
+        // Bounded: a page nobody answers must not leave a task polling for
+        // the life of the app.
+        for tick in 0..<600 {
+            guard isNativeRowsEnabled, webViewStorage != nil else { break }
+            // A route change schedules its own read; this one is done.
+            guard webViewStorage?.url?.path == path else { break }
+
+            let state = await readBrowseState()
+
+            if state.chooser {
+                if isChoosingProfile == false {
+                    isChoosingProfile = true
+                    catalogLog("profile chooser is up — asking who is watching")
+                    await refreshProfiles()
+                }
+                try? await Task.sleep(for: .seconds(1))
+                continue
+            }
+            isChoosingProfile = false
+
+            if state.rows > 0 {
+                await refreshCatalogue()
+                if catalogue != nil { return }
+                failedReads += 1
+                // The page says it has rows and the reader cannot make a
+                // catalogue of them. Three of those is a page this build does
+                // not understand, and retrying forever would only hide it.
+                if failedReads >= 3 {
+                    catalogLog("gave up on \(path) after \(failedReads) reads of a page with rows")
+                    isCatalogueUnreadable = true
+                    return
+                }
+            } else if tick == 20 {
+                // Twenty seconds of a page with neither a chooser nor a row.
+                // Worth saying, and worth showing something other than a
+                // spinner that never ends.
+                catalogLog("\(path) has shown neither a chooser nor a row for 20s")
+                isCatalogueUnreadable = true
+            }
+
+            try? await Task.sleep(for: .seconds(1))
+        }
+
+        isChoosingProfile = false
+        catalogueReadPath = nil
+    }
+
+    /// Asks the page what it is showing. Cheap — no sweep, no waiting.
+    private func readBrowseState() async -> NetflixCatalogReader.BrowseState {
+        guard let webView = webViewStorage else {
+            return NetflixCatalogReader.BrowseState(chooser: false, rows: 0)
+        }
+        let result = try? await webView.callAsyncJavaScript(
+            NetflixCatalogReader.browseStateSource,
+            arguments: [:],
+            in: nil,
+            contentWorld: .defaultClient
+        )
+        guard let json = result as? String,
+              let state = NetflixCatalogReader.decodeBrowseState(json: json) else {
+            return NetflixCatalogReader.BrowseState(chooser: false, rows: 0)
+        }
+        return state
+    }
+
+    /// Lets the viewer ask again after the surface gave up.
+    func retryCatalogue() {
+        isCatalogueUnreadable = false
+        didAttemptCatalogue = false
+        catalogue = nil
         let path = webViewStorage?.url?.path ?? ""
-        guard path == "/browse" || path.hasPrefix("/browse/") else { return }
-        didScheduleCatalogueRead = true
-        Task { await refreshCatalogue() }
+        guard Self.isBrowsablePath(path) else { return }
+        catalogueReadPath = path
+        Task { await readCatalogueOnceSomeoneIsWatching(path: path) }
+    }
+
+    /// Reads who is watching. Cheap enough to run whenever a route settles —
+    /// no menu is opened and nothing is swept.
+    func refreshProfiles() async {
+        guard let webView = webViewStorage else { return }
+        let result = try? await webView.callAsyncJavaScript(
+            NetflixProfiles.readSource,
+            arguments: [:],
+            in: nil,
+            contentWorld: .defaultClient
+        )
+        guard let json = result as? String,
+              let roster = NetflixProfiles.decode(json: json) else { return }
+        // A page that has neither surface — a watch route, the welcome — is
+        // not an account that lost its profiles.
+        guard roster.isEmpty == false else { return }
+        profiles = roster.profiles
+        catalogLog("profiles: \(roster.profiles.count)"
+            + (roster.isChoosing ? ", chooser" : ", watching as \(currentProfile?.name ?? "?")"))
+    }
+
+    /// Switches by pressing the entry Netflix put in the page.
+    ///
+    /// The app builds no switch URL: the chooser's profiles are links and the
+    /// menu's are buttons, and Netflix decides what pressing one means — the
+    /// same bargain `pressBillboard` makes with the hero.
+    func switchProfile(_ profile: NetflixProfiles.Profile) async {
+        guard let webView = webViewStorage, isSwitchingProfile == false else { return }
+        isSwitchingProfile = true
+        defer { isSwitchingProfile = false }
+
+        let result = try? await webView.callAsyncJavaScript(
+            NetflixProfiles.switchSource,
+            arguments: ["id": profile.id],
+            in: nil,
+            contentWorld: .defaultClient
+        )
+        guard (result as? Bool) == true else {
+            catalogLog("profile \(profile.id): Netflix's own control is gone")
+            return
+        }
+        catalogLog("switched to \(profile.name)")
+        // Everything on screen belongs to whoever was watching a moment ago.
+        catalogue = nil
+        didAttemptCatalogue = false
+        catalogueReadPath = nil
+        // Netflix rebuilds the page in place, so nothing else will say when
+        // it is worth reading again.
+        try? await Task.sleep(for: .seconds(2))
+        await refreshProfiles()
+        let path = webViewStorage?.url?.path ?? ""
+        if Self.isBrowsablePath(path) {
+            catalogueReadPath = path
+            await readCatalogueOnceSomeoneIsWatching(path: path)
+        }
     }
 
     var isWatching: Bool {
@@ -1299,12 +1966,17 @@ final class NetflixWebSession: NSObject {
         load(url)
     }
 
+    /// Account and profile management have no native equivalent — they are
+    /// Netflix's own forms, and the app does not handle credentials or
+    /// billing. They go to Safari rather than into this window: the browse
+    /// surface is the app's, and a Netflix web page inside it is exactly what
+    /// a viewer cannot tell apart from the app failing.
     func openAccount() {
-        load(NetflixURLPolicy.accountURL)
+        externalURL = NetflixURLPolicy.accountURL
     }
 
     func manageProfiles() {
-        load(NetflixURLPolicy.manageProfilesURL)
+        externalURL = NetflixURLPolicy.manageProfilesURL
     }
 
     func signOut() async {

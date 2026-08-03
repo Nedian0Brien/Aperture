@@ -23,21 +23,22 @@ struct NetflixPageTreatmentsTests {
         #expect(Set(selectors).count == selectors.count)
     }
 
-    /// Netflix moved its member UI to hashed CSS-in-JS class names, so these
-    /// once-load-bearing selectors now match nothing. They are listed here
-    /// by name to keep them from being reintroduced by a copy-paste or a
-    /// revert — a dead selector costs a feature and reports no error.
-    @Test("retired class-name hooks stay retired", arguments: [
-        ".lolomo",
-        ".lolomoRow",
-        ".title-card",
+    /// These belong to Netflix's `/browse` redesign, which replaced its
+    /// class-name hooks with hashed CSS-in-JS. On that surface they match
+    /// nothing, and a dead selector costs a feature while reporting no error.
+    ///
+    /// **Corrected 2026-08-01.** An earlier version of this list also held
+    /// `.lolomo`, `.lolomoRow`, `.rowContainer`, `.title-card`,
+    /// `.slider-refocus`, `.boxart-container`, `.handleNext` and
+    /// `.handlePrev`, on the belief that the redesign had reached the whole
+    /// site. It has not. Measured signed in: Series, Films, New & Hot and My
+    /// List still serve the legacy `lolomo` markup — 5 to 8 `.lolomoRow` and
+    /// 25 to 66 `.title-card-container` each, with `.handleNext` as the pager
+    /// — and `NetflixCatalogReader` now reads it. Treating live markup as
+    /// retired is what left the native catalogue covering one tab of six.
+    @Test("hooks retired with the browse redesign stay retired", arguments: [
         ".pinning-header",
-        ".tabbed-primary-navigation",
-        ".rowContainer",
-        ".handleNext",
-        ".handlePrev",
-        ".slider-refocus",
-        ".boxart-container"
+        ".tabbed-primary-navigation"
     ])
     func retiredHookIsAbsent(selector: String) {
         #expect(

@@ -162,7 +162,9 @@ struct NetflixExperienceView: View {
         .task {
             session.start()
         }
-        .onOpenURL(perform: session.handleDeepLink)
+        // Deep links are received in `RootView` now: a link can name a service
+        // other than the one on screen, and only the view that owns the
+        // selection can switch before handing it over.
         .onChange(of: session.currentURL) { _, url in
             // Follow the page when a tab represents it; on detour pages
             // (genres, account) the nearest tab stays selected and hosting.
@@ -198,17 +200,25 @@ struct NetflixExperienceView: View {
         .sheet(isPresented: $isShowingSettings) {
             NetflixSettingsView()
         }
-        // Netflix's own tile handler never runs (see NetflixTitlePresentation),
-        // so the detail surface is the app's, presented as a real visionOS
-        // sheet: it sits in front of the window and pushes the catalogue back,
-        // which is what a detail-of-this-thing should do here.
-        .sheet(item: presentedTitle) { title in
-            NetflixTitleDetailView(titleID: title.id)
-        }
         // The native detail, read out of Netflix's modal without ever showing
         // it. Dismissing closes that modal in the page too.
         .sheet(item: nativeTitleDetail) { detail in
             NativeTitleDetailView(detail: detail)
+        }
+        // A title whose modal could not be read either way. There is
+        // deliberately no web sheet behind this: handing the viewer Netflix's
+        // own page is what the native surface exists to avoid.
+        .alert(
+            "이 작품의 정보를 읽지 못했습니다",
+            isPresented: titleReadFailed,
+            presenting: session.titleReadFailure
+        ) { tile in
+            Button("다시 시도") { session.openTitle(tile) }
+            Button("확인", role: .cancel) {}
+        } message: { tile in
+            Text(tile.title.isEmpty
+                 ? "넷플릭스가 상세 정보를 내주지 않았습니다."
+                 : "넷플릭스가 \(tile.title)의 상세 정보를 내주지 않았습니다.")
         }
     }
 
@@ -264,15 +274,10 @@ struct NetflixExperienceView: View {
         )
     }
 
-    /// `sheet(item:)` wants an Identifiable, and the id is the identity.
-    private struct PresentedTitle: Identifiable, Equatable {
-        let id: String
-    }
-
-    private var presentedTitle: Binding<PresentedTitle?> {
+    private var titleReadFailed: Binding<Bool> {
         Binding(
-            get: { session.presentedTitleID.map(PresentedTitle.init(id:)) },
-            set: { session.presentedTitleID = $0?.id }
+            get: { session.titleReadFailure != nil },
+            set: { if $0 == false { session.titleReadFailure = nil } }
         )
     }
 
@@ -296,11 +301,35 @@ struct NetflixExperienceView: View {
 
     private var accountMenu: some View {
         Menu {
-            Button("Account", systemImage: "person.crop.circle") {
+            // Switching profiles is the most-used control on a headset more
+            // than one person watches on, and it used to be the one thing the
+            // app handed straight back to the website.
+            if session.profiles.count > 1 {
+                Section("프로필") {
+                    ForEach(session.profiles) { profile in
+                        Button {
+                            Task { await session.switchProfile(profile) }
+                        } label: {
+                            if profile.isCurrent {
+                                Label(profile.name, systemImage: "checkmark")
+                            } else {
+                                Text(profile.name)
+                            }
+                        }
+                        .disabled(profile.isCurrent || session.isSwitchingProfile)
+                    }
+                }
+
+                Divider()
+            }
+
+            // Netflix's own forms, opened in Safari rather than in this
+            // window — see `openAccount`.
+            Button("Account", systemImage: "safari") {
                 session.openAccount()
             }
 
-            Button("Manage Profiles", systemImage: "person.2") {
+            Button("Manage Profiles", systemImage: "safari") {
                 session.manageProfiles()
             }
 
@@ -316,14 +345,34 @@ struct NetflixExperienceView: View {
                 isShowingSignOutConfirmation = true
             }
         } label: {
-            Image(systemName: "person.crop.circle")
-                .font(.title3)
+            accountLabel
                 .frame(width: 60, height: 60)
         }
         .buttonStyle(.borderless)
         .contentShape(.hoverEffect, .circle)
-        .accessibilityLabel("Account")
+        .accessibilityLabel(session.currentProfile.map { "계정, \($0.name)" } ?? "Account")
         .glassBackgroundEffect(in: .circle)
+    }
+
+    /// Netflix's own avatar for whoever is watching. On a headset more than
+    /// one person uses, whose account this is is worth being able to see
+    /// without opening anything.
+    @ViewBuilder
+    private var accountLabel: some View {
+        if let avatar = session.currentProfile?.avatar {
+            AsyncImage(url: avatar) { phase in
+                if case .success(let image) = phase {
+                    image.resizable().scaledToFill()
+                } else {
+                    Image(systemName: "person.crop.circle").font(.title3)
+                }
+            }
+            .frame(width: 34, height: 34)
+            .clipShape(.rect(cornerRadius: 8))
+        } else {
+            Image(systemName: "person.crop.circle")
+                .font(.title3)
+        }
     }
 
     private var showsSearchField: Bool {
@@ -437,11 +486,55 @@ private struct NetflixWebContentView: View {
         nativeCatalogue != nil && session.isWatching == false
     }
 
+    /// The chooser belongs to the tab that is showing, and to no tab at all
+    /// while something is playing or the viewer is signed out.
+    private var isChoosingProfile: Bool {
+        session.isChoosingProfile
+            && tab == selectedTab
+            && session.isWatching == false
+            && session.isShowingWelcome == false
+            && session.isShowingLaunchSurface == false
+            && session.navigationFailure == nil
+    }
+
+    /// Every state a route the app owns can be in is drawn by the app.
+    ///
+    /// **The web view is never revealed on one of these.** It used to be,
+    /// whenever the reader came back with nothing — and the device log caught
+    /// what that costs: the profile chooser had not rendered when the reader
+    /// asked, the read failed, Netflix's own carousel came through, and the
+    /// taps that followed went to Netflix's own detail page rather than to the
+    /// app's sheet.
+    private var ownsSurface: Bool {
+        session.isNativeRowsEnabled
+            && session.isOnBrowsableRoute
+            && tab == selectedTab
+            && session.isWatching == false
+            && session.isShowingWelcome == false
+            && session.isShowingLaunchSurface == false
+            && session.navigationFailure == nil
+    }
+
+    /// The app is working and has something to say about it.
     private var isWaitingForCatalogue: Bool {
-        wantsNativeRows
-            && session.catalogue == nil
-            && session.didAttemptCatalogue == false
-            && session.hasCommittedContent
+        ownsSurface
+            // Netflix's profile chooser is at /browse, the same path as the
+            // catalogue. Covering it with a loading view meant a viewer who
+            // had to answer "who is watching" waited on a spinner instead.
+            && session.isChoosingProfile == false
+            && session.isCatalogueUnreadable == false
+            && isSearchTabIdle == false
+            && nativeCatalogue == nil
+    }
+
+    /// The reader gave up. This is what stands in for Netflix's page, which is
+    /// the thing that must not appear.
+    private var isCatalogueUnreadable: Bool {
+        ownsSurface
+            && session.isChoosingProfile == false
+            && session.isCatalogueUnreadable
+            && isSearchTabIdle == false
+            && nativeCatalogue == nil
     }
     var body: some View {
         ZStack {
@@ -450,7 +543,7 @@ private struct NetflixWebContentView: View {
             // stack to the full window the way an opaque fill did.
             Color.clear
 
-            PersistentNetflixWebView(session: session, isActive: tab == selectedTab)
+            PersistentWebView(session: session, isActive: tab == selectedTab)
                 // Kept in the hierarchy at full size while the native rows
                 // are up — it has to stay laid out to keep hydrating rows and
                 // to remain the thing that plays — but drawn at zero. A
@@ -459,7 +552,11 @@ private struct NetflixWebContentView: View {
                 // Also hidden while the reader works, or the loading surface
                 // would be a translucent material over a playing trailer and
                 // the motion would show straight through it.
-                .opacity(isNativeVisible || isWaitingForCatalogue ? 0 : 1)
+                // Zero on every route the app draws itself, whatever state
+                // that route is in. A material alone was not enough: the
+                // billboard autoplays a trailer and the motion read straight
+                // through it.
+                .opacity(ownsSurface || isNativeVisible ? 0 : 1)
 
             // The native rows sit *over* the web view rather than replacing
             // it. The vertical sweep the reader drives happens behind this,
@@ -479,6 +576,20 @@ private struct NetflixWebContentView: View {
 
             if isWaitingForCatalogue {
                 NativeCatalogLoadingView()
+                    .transition(.opacity.animation(.easeInOut(duration: 0.25)))
+            }
+
+            if isCatalogueUnreadable {
+                NativeCatalogFailureView { session.retryCatalogue() }
+                    .transition(.opacity.animation(.easeInOut(duration: 0.25)))
+            }
+
+            // "Who is watching" is the first thing anyone sees on a shared
+            // headset. Netflix's own is a web page at /browse — the same path
+            // as the catalogue — and drawing it natively is also what stops it
+            // being covered by the loading view it used to sit behind.
+            if isChoosingProfile {
+                NativeProfileChooserView()
                     .transition(.opacity.animation(.easeInOut(duration: 0.25)))
             }
 
@@ -895,37 +1006,4 @@ private struct NetflixWebFailureView: View {
 }
 
 
-/// The title sheet: Netflix's own `/title/<id>` page in a web view of its
-/// own, sharing the session's cookies through `WKWebsiteDataStore.default()`.
-/// Nothing plays here — a press on play is caught in the page and handed to
-/// the main window, which owns the player.
-private struct NetflixTitleDetailView: View {
-    @Environment(NetflixWebSession.self) private var session
-    @Environment(\.dismiss) private var dismiss
-    let titleID: String
 
-    var body: some View {
-        NavigationStack {
-            NetflixTitleWebView(session: session, titleID: titleID)
-                .ignoresSafeArea()
-                .toolbar {
-                    ToolbarItem(placement: .confirmationAction) {
-                        Button("Done") { dismiss() }
-                    }
-                }
-        }
-        .frame(minWidth: 900, minHeight: 620)
-    }
-}
-
-private struct NetflixTitleWebView: UIViewRepresentable {
-    let session: NetflixWebSession
-    let titleID: String
-
-    func makeUIView(context: Context) -> WKWebView {
-        session.makeTitleDetailWebView(titleID: titleID)
-    }
-
-    // The sheet is rebuilt for each title, so there is nothing to update.
-    func updateUIView(_ webView: WKWebView, context: Context) {}
-}
