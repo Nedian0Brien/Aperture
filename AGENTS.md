@@ -1,9 +1,22 @@
 # Working on Aperture
 
-A visionOS Netflix client. SwiftUI owns a spatial window; netflix.com runs in a
-`WKWebView` inside it and owns content, cookies and DRM. Almost everything the
-app does is either native chrome around that web view, or CSS/JS read from the
-page Netflix already rendered.
+A visionOS client for three streaming sites — Netflix, 치지직 and YouTube.
+SwiftUI owns a spatial window; each site runs in its own `WKWebView` inside it
+and owns content, cookies and DRM. Almost everything the app does is either
+native chrome around a web view, or CSS/JS read from the page the site already
+rendered.
+
+`StreamingService` is the seam, and it is the only thing the shell knows about
+a site. Its switches carry no `default:` on purpose: a new case fails to
+compile until every question is answered. `FRAGMENTATION.md` measures what the
+three services actually cost — read it before deciding that something looks
+duplicated. Several files carry neutral names and are Netflix-only, and the
+URL policies, readers and player bridges read three unrelated DOMs that would
+not survive being parameterised into one.
+
+Netflix is the highest-quality implementation in the repo. Any extraction
+should take Netflix's version as the definition and move the other two toward
+it rather than averaging the three.
 
 `HANDOFF.md` is the working log — DOM structure, what has been measured, what
 was tried and failed, and this machine's device identifiers. It is gitignored;
@@ -36,7 +49,7 @@ work into a single pass:
 
 - `xcodebuild … build` for the device or simulator destination
 - the simulator test run
-- every check against netflix.com in a browser
+- every check against netflix.com, chzzk.naver.com or youtube.com in a browser
 
 Pulling `apdiag.log` with `devicectl device copy from` is the one exception
 worth a retry or two: it also fails transiently while the device is awake.
@@ -44,9 +57,10 @@ worth a retry or two: it also fails transiently while the device is awake.
 ## Measure, do not guess
 
 This is the repo's most expensive lesson and it is written into `HANDOFF.md` in
-several places. Guesses about Netflix's page have been wrong repeatedly, and
-each one cost a device round trip. Recent examples, all of which looked obvious
-and all of which were wrong:
+several places. Guesses about a site's page have been wrong repeatedly, and
+each one cost a device round trip. Netflix's are the recorded examples because
+it is the oldest surface here, but nothing about them is Netflix-specific — all
+of these looked obvious and all of them were wrong:
 
 - Episode rows are not links; their id is only in a tracking attribute.
 - Netflix's season menu is not in the DOM until it is open.
@@ -54,9 +68,9 @@ and all of which were wrong:
 - Netflix serves three different list markups across six tabs.
 - A title's name is not in an `h1`, a `<title>`, or any metadata tag.
 
-So: open netflix.com in a browser, run the actual selector, and write the
-number you saw into the comment. A selector that has never been run against the
-live page is not evidence, and a comment asserting one is worse than no comment.
+So: open the site in a browser, run the actual selector, and write the number
+you saw into the comment. A selector that has never been run against the live
+page is not evidence, and a comment asserting one is worse than no comment.
 
 Timing is part of this. The desktop browser and the headset do not render at
 the same speed — an episode list read as soon as the synopsis appeared came
@@ -67,22 +81,23 @@ thing that usually arrives with it.
 
 Held deliberately, and worth preserving:
 
-- No credential handling. Sign-in happens on Netflix's own page so Password
-  AutoFill can offer a saved netflix.com password.
+- No credential handling. Sign-in happens on the service's own page so Password
+  AutoFill can offer a saved password for that domain.
 - No DRM handling, no request forgery, no scraping of anything the signed-in
   viewer is not already looking at.
 - One documented private-API use — Netflix's own player object, for seeking.
   `ROADMAP.md` records what forced it. Everything touching it fails open.
 
-Every injected script fails open: a renamed hook leaves the page as stock
-Netflix rather than breaking the app.
+Every injected script fails open: a renamed hook leaves the page as the stock
+site rather than breaking the app.
 
 ## Surfaces
 
-The app draws browse, search and title detail itself. **On those routes the web
-view is never revealed** — every state, including "the reader failed", has a
-native surface. Letting the page through is how a viewer ends up in Netflix's
-own carousel, which is the bug this app exists to route around.
+On Netflix the app draws browse, search and title detail itself. **On those
+routes the web view is never revealed** — every state, including "the reader
+failed", has a native surface. Letting the page through is how a viewer ends up
+in Netflix's own carousel, which is the bug this app exists to route around.
+치지직 and YouTube draw their own grids and feeds the same way.
 
 Account and profile management have no native equivalent and open in Safari
 rather than in the window.
@@ -104,11 +119,18 @@ xcodebuild -project Aperture.xcodeproj -scheme Aperture -configuration Debug \
 
 ## Tests
 
-The suite cannot reach Netflix — it asserts the shape of the injected scripts
-and the pure Swift around them. That is still worth a lot: it catches a
-selector updated in one place and left stale in another, which is the failure
-mode that hides longest here. When you learn something from the live page,
-leave a test that fails if someone quietly undoes it.
+518 cases, and the suite cannot reach any of the three sites — it asserts the
+shape of the injected scripts and the pure Swift around them. That is still
+worth a lot: it catches a selector updated in one place and left stale in
+another, which is the failure mode that hides longest here. When you learn
+something from the live page, leave a test that fails if someone quietly undoes
+it.
+
+The bundle does have a test host, deliberately. Dropping it makes a cold run
+noticeably faster, but the suite now covers `NetflixWebSession` and
+`ChzzkWebSession`, and a hostless bundle cannot reach them without compiling
+most of the app into itself. That trade was worth it when the suite was nine
+URL assertions; it is not now.
 
 ### The test plan is what keeps a run under a minute
 

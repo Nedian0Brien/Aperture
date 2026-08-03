@@ -1,9 +1,17 @@
-# Roadmap — the player
+# Roadmap — the Netflix player
 
 Where playback is going and why. This supersedes the direction taken in
 `4013a4e` and `802cd12`, which is described here as the thing being undone
 rather than deleted quietly — the reasoning in those commits was sound for the
 premise it had, and the premise is what changed.
+
+**Scope: Netflix only.** Every measurement here is against Netflix's page, its
+Media Source behaviour and its player object. 치지직 and YouTube arrived after
+this was written and reached playback their own way; where the conclusions
+generalise — that docking costs the transport, that a seek has to go through
+the site's own player rather than around it — they are worth reading first, but
+none of the numbers transfer. `FRAGMENTATION.md` is the document for what the
+three share.
 
 ---
 
