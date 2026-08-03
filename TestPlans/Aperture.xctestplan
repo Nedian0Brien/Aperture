@@ -1,0 +1,35 @@
+{
+  "configurations" : [
+    {
+      "id" : "69139F13-97DC-43DD-BC41-CC2D310924B8",
+      "name" : "Configuration 1",
+      "options" : {
+
+      }
+    }
+  ],
+  "defaultOptions" : {
+    "codeCoverage" : {
+      "targets" : [
+        {
+          "containerPath" : "container:Aperture.xcodeproj",
+          "identifier" : "F0646325F3EDCECE041F6D5B",
+          "name" : "Aperture"
+        }
+      ]
+    },
+    "diagnosticCollectionPolicy" : "Never",
+    "testExecutionOrdering" : "random"
+  },
+  "testTargets" : [
+    {
+      "parallelizable" : true,
+      "target" : {
+        "containerPath" : "container:Aperture.xcodeproj",
+        "identifier" : "ABF1A1060F302B31B41A5DCF",
+        "name" : "ApertureTests"
+      }
+    }
+  ],
+  "version" : 1
+}

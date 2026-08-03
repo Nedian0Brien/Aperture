@@ -1,6 +1,6 @@
-name: NetflixVision
+name: Aperture
 options:
-  bundleIdPrefix: com.supersimpleapps
+  bundleIdPrefix: com.nedian
   deploymentTarget:
     visionOS: "26.0"
   createIntermediateGroups: true
@@ -10,34 +10,34 @@ settings:
     SWIFT_VERSION: "6.0"
     SWIFT_STRICT_CONCURRENCY: complete
     SWIFT_DEFAULT_ACTOR_ISOLATION: MainActor
-    DEVELOPMENT_TEAM: S25N6MXJCF
+    DEVELOPMENT_TEAM: L64524W7S7
     CODE_SIGN_STYLE: Automatic
     ENABLE_USER_SCRIPT_SANDBOXING: YES
     SUPPORTED_PLATFORMS: "xros xrsimulator"
 targets:
-  NetflixVision:
+  Aperture:
     type: application
     platform: visionOS
     sources:
-      - path: NetflixVision
+      - path: Aperture
         excludes:
           - Resources
-      - path: NetflixVision/Resources
+      - path: Aperture/Resources
         buildPhase: resources
     info:
-      path: NetflixVision/Info.plist
+      path: Aperture/Info.plist
       properties:
-        CFBundleDisplayName: Netflix
+        CFBundleDisplayName: Aperture
         ITSAppUsesNonExemptEncryption: false
         CFBundleURLTypes:
-          - CFBundleURLName: com.supersimpleapps.netflixvision
+          - CFBundleURLName: com.nedian.aperture
             CFBundleURLSchemes:
-              - netflixvision
+              - aperture
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.supersimpleapps.netflixvision
-        PRODUCT_NAME: NetflixVision
-        INFOPLIST_FILE: NetflixVision/Info.plist
+        PRODUCT_BUNDLE_IDENTIFIER: com.nedian.aperture
+        PRODUCT_NAME: Aperture
+        INFOPLIST_FILE: Aperture/Info.plist
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
         ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS: YES
@@ -46,23 +46,24 @@ targets:
         SUPPORTS_MACCATALYST: NO
         GENERATE_INFOPLIST_FILE: NO
     scheme:
-      testTargets:
-        - name: NetflixVisionTests
-          parallelizable: true
-          randomExecutionOrder: true
-      gatherCoverageData: true
-      coverageTargets:
-        - NetflixVision
-  NetflixVisionTests:
+      # The test target, its parallelism, its ordering and the coverage target
+      # all live in the plan rather than here. The plan is the only place that
+      # can carry `diagnosticCollectionPolicy`, and without that set to
+      # `"Never"` a single failing test costs ten minutes — measured 10m41s
+      # against 30s. See TestPlans/Aperture.xctestplan and AGENTS.md.
+      testPlans:
+        - path: TestPlans/Aperture.xctestplan
+          defaultPlan: true
+  ApertureTests:
     type: bundle.unit-test
     platform: visionOS
     sources:
-      - path: NetflixVisionTests
+      - path: ApertureTests
     dependencies:
-      - target: NetflixVision
+      - target: Aperture
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.supersimpleapps.netflixvision.tests
+        PRODUCT_BUNDLE_IDENTIFIER: com.nedian.aperture.tests
         GENERATE_INFOPLIST_FILE: YES
-        TEST_HOST: "$(BUILT_PRODUCTS_DIR)/NetflixVision.app/NetflixVision"
+        TEST_HOST: "$(BUILT_PRODUCTS_DIR)/Aperture.app/Aperture"
         BUNDLE_LOADER: "$(TEST_HOST)"
